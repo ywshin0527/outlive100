@@ -1,0 +1,9 @@
+// Cloudflare Workers 정적 사이트 배포 설정 (빌드 없음, 저장소 루트를 그대로 서빙)
+{
+  "name": "outlive100",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./",
+    "not_found_handling": "single-page-application"
+  }
+}
