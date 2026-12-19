@@ -392,3 +392,119 @@ export function wrapText(ctx, text, x, y, maxW, lh) {
 }
 
 export function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+
+// ---------- 옆모습 캐릭터 (오른쪽을 봄) ----------
+// opt.frame: 0 서기, 1~4 달리기, 5 점프, opt.noArm: 앞팔 생략(총 든 팔은 게임에서 그림)
+export function side(p, opt = {}) {
+  const fr = opt.frame || 0;
+  const W = p.W || 24, H = p.H || 32, g = new Grid(W, H);
+  const hw0 = p.headW || 10, hh = p.headH || 10, tw0 = p.torsoW || 8, th = p.torsoH || 9;
+  const lw = p.legW || 3, lh = p.legH ?? 6, aw = p.armW || 3;
+  const hw = Math.max(7, Math.round(hw0 * 0.85)), dw = Math.max(5, Math.round(tw0 * 0.72));
+  const cx = Math.floor(W / 2), by = H - 2;
+  const S = p.sleeve || p.shirt, dark = c => shade(c, -0.22);
+  if (p.noLegs) { // 기어다니미: 엎드린 몸
+    const y = by - 6;
+    g.box(cx - 7, y + 1, 12, 5, p.shirt); g.box(cx - 9, y + 3, 3, 3, p.pants);
+    const hx = cx + 3, hy = y - 2;
+    g.box(hx, hy, 8, 7, p.skin); g.rect(hx + 5, hy + 2, 2, 2, p.eyeColor || WHITE_EYE); g.set(hx + 6, hy + 3, INK);
+    g.rect(hx + 6, hy + 5, 2, 1, '#3b1c22');
+    const sw = [0, 1, 0, -1, 0, 0][fr] || 0;
+    g.box(cx + 1 + sw, y + 3, 3, 3, S); g.box(cx + 4 + sw, by - 1, 4, 2, p.skin);
+    g.box(cx - 3 - sw, by - 2, 3, 3, dark(p.skin));
+    return g.outline();
+  }
+  // 다리 (달리기 프레임)
+  const swing = [[0, 0], [-3, 2], [-1, 1], [3, -2], [1, -1], [-2, 3]][fr] || [0, 0];
+  const legY = by - 1 - lh, torsoY = legY - th, headY = torsoY - hh + 1 + (p.headDrop || 0);
+  const lx = cx - Math.floor(lw / 2);
+  const leg = (dx, col, lift) => {
+    const ly = legY - (lift || 0);
+    if (p.shorts) { g.box(lx + dx, ly, lw, 3, col === 'back' ? dark(p.pants) : p.pants); g.box(lx + dx, ly + 3, lw, lh - 3, col === 'back' ? dark(p.legSkin || p.skin) : p.legSkin || p.skin); }
+    else g.box(lx + dx, ly, lw, lh, col === 'back' ? dark(p.pants) : p.pants);
+    g.box(lx + dx, ly + lh, lw + 2, 2, col === 'back' ? dark(p.shoes) : p.shoes);
+  };
+  const jump = fr === 5;
+  leg(swing[1], 'back', jump ? 2 : 0); 
+  // 뒷팔
+  const arms = p.arms || 'down';
+  const armSw = arms === 'down' ? Math.round(swing[0] * 0.6) : 0;
+  const shoulderY = torsoY + 1;
+  const drawArm = (back) => {
+    const col = back ? dark(S) : S, sk = back ? dark(p.skin) : p.skin, ox = back ? -1 : 1;
+    if (arms === 'reach' || arms === 'one' || (arms === 'long' && false)) {
+      const yy = shoulderY + (back ? 1 : 0);
+      g.box(cx + ox, yy, 6, aw, col); g.box(cx + 6 + ox, yy, 3, aw, sk);
+    } else if (arms === 'long') {
+      g.box(cx - 1 + ox, shoulderY, aw, th + 3, col); g.box(cx - 1 + ox, shoulderY + th + 3, aw, 4, sk);
+    } else {
+      const sx = -armSw * (back ? -1 : 1);
+      g.box(cx - 1 + ox + sx, shoulderY, aw, th - 2, col); g.box(cx - 1 + ox + sx, shoulderY + th - 2, aw, 3, sk);
+    }
+  };
+  if (p.back) { /* 망토 등 */ }
+  if (p.id === 'leader') g.box(cx - dw / 2 - 3, torsoY, 4, th + lh - 2, '#b5363b');
+  drawArm(true);
+  leg(swing[0], 'front', jump ? 3 : 0);
+  // 몸통
+  const tx = cx - Math.floor(dw / 2);
+  g.box(tx, torsoY, dw, th, p.shirt);
+  if (p.belly) g.box(tx + dw - 1, torsoY + 3, 3, th - 4, p.skin);
+  if (p.belt) g.rect(tx, legY - 1, dw, 1, p.belt);
+  if (p.ragged) for (let i = 0; i < dw; i += 2) g.set(tx + i, torsoY + th - 1, null);
+  // 개별 장식 (몸통)
+  const id = p.id;
+  if (id === 'player') { g.box(tx - 1, torsoY, dw + 2, 2, '#c8423a'); g.box(tx - 3, torsoY + 1, 3, 2, '#b33a33'); g.rect(tx + 1, torsoY + 2, 1, th - 3, '#6b4a2b'); }
+  if (id === 'police') { g.box(tx, torsoY + 1, dw, th - 3, '#2a2e38'); g.set(tx + dw - 2, torsoY + 2, '#e0b84a'); }
+  if (id === 'giant') { g.rect(tx, torsoY + 4, dw, 2, '#ecebc6'); g.rect(tx + 2, torsoY, 2, th, '#ecebc6'); }
+  if (id === 'runner') { g.rect(tx, torsoY + 1, 1, th - 1, '#f2f2f2'); g.rect(lx + swing[0], legY, 1, lh, '#f2f2f2'); }
+  if (id === 'drowned') for (let y = torsoY + 1; y < torsoY + th; y += 2) g.rect(tx, y, dw, 1, '#2c4a7a');
+  if (id === 'soldier') { const r = rng(7); for (let k = 0; k < 10; k++) g.set(tx + Math.floor(r() * dw), torsoY + 1 + Math.floor(r() * (th - 1)), r() < 0.5 ? '#3f4a2a' : '#7a7a52'); }
+  if (id === 'plague') { g.set(tx + 2, torsoY + 3, '#dbe86e'); g.set(tx + 4, torsoY + 6, '#dbe86e'); }
+  if (id === 'mutant') for (const x of [tx, tx + 3, tx + 6]) { g.box(x, torsoY - 2, 2, 2, '#e9dcc4'); }
+  if (id === 'leader') { g.rect(tx + dw - 2, torsoY + 1, 1, th - 3, '#c43a3a'); }
+  // 머리
+  const hx = cx - Math.floor(hw / 2) + 1;
+  g.box(hx, headY, hw, hh, p.skin);
+  const ey = headY + Math.floor(hh * 0.45), ex = hx + hw - 3;
+  switch (p.eyes) {
+    case 'normal': g.rect(ex, ey, 1, 2, INK); break;
+    case 'derp': g.rect(ex - 1, ey, 2, 2, WHITE_EYE); g.set(ex, ey + 1, '#2a1e22'); break;
+    case 'closed': g.rect(ex - 1, ey + 1, 2, 1, INK); break;
+    case 'squeeze': g.set(ex - 1, ey, INK); g.set(ex, ey + 1, INK); g.set(ex - 1, ey + 2, INK); g.set(ex - 1, ey + 3, '#7fc6f0'); break;
+    case 'glow': g.rect(ex - 1, ey, 2, 2, p.eyeColor); g.set(ex - 1, ey, shade(p.eyeColor, 0.6)); break;
+    case 'big': g.rect(ex - 2, ey - 1, 3, 3, p.eyeColor || WHITE_EYE); g.set(ex - 1, ey, INK); break;
+  }
+  if (p.blush) g.set(ex - 1, ey + 2, '#e8957f');
+  const my = ey + 3, mx = hx + hw - 2, mc = '#3b1c22';
+  switch (p.mouth) {
+    case 'smile': g.set(mx - 1, my, INK); g.set(mx, my - 1, INK); break;
+    case 'flat': g.rect(mx - 1, my, 2, 1, INK); break;
+    case 'open': case 'drool': g.rect(mx - 1, my, 2, 2, mc); if (p.mouth === 'drool') g.set(mx, my + 2, '#c9e66a'); break;
+    case 'scream': g.rect(mx - 2, my - 1, 3, 3, mc); break;
+    case 'grin': case 'teeth': g.rect(mx - 2, my, 3, 2, mc); g.set(mx - 1, my, '#efe9d6'); g.set(mx, my + 1, '#efe9d6'); break;
+  }
+  if (p.eyebags) g.set(ex - 1, ey + 2, shade(p.skin, -0.18));
+  // 머리카락·모자 (뒤통수와 위)
+  const c = p.hair, st = p.hairStyle;
+  switch (st) {
+    case 'short': case 'messy': case 'headband':
+      g.box(hx, headY - 1, hw, 3, c); g.box(hx - 1, headY + 1, 3, hh - 4, shade(c, -0.08));
+      if (st === 'messy') { g.set(hx + 1, headY - 2, c); g.set(hx + 4, headY - 2, c); g.set(hx - 1, headY, c); g.set(hx + hw, headY + 1, c); }
+      if (st === 'headband') g.rect(hx, headY + 2, hw, 1, p.band);
+      break;
+    case 'sparse': g.rect(hx + 1, headY - 1, 2, 1, c); g.rect(hx + 4, headY - 1, 2, 1, c); g.set(hx, headY + 1, c); break;
+    case 'cap': g.box(hx, headY - 2, hw, 4, c); g.rect(hx + hw - 1, headY + 1, 4, 1, shade(c, -0.35)); g.set(hx + 3, headY - 1, p.badge || '#e0b84a'); break;
+    case 'helmet': g.box(hx - 1, headY - 2, hw + 2, 4, c); g.box(hx, headY - 3, hw - 1, 2, c); g.rect(hx - 1, headY + 2, hw + 3, 1, shade(c, -0.3)); break;
+    case 'nightcap': g.box(hx, headY - 2, hw, 3, c); g.box(hx - 2, headY - 4, 4, 3, c); g.box(hx - 4, headY - 3, 2, 2, '#f7f7f2'); g.rect(hx - 1, headY + 1, hw + 1, 1, '#eef2fa'); break;
+    case 'hood': g.box(hx - 1, headY - 2, hw + 1, 3, c); g.box(hx - 2, headY, 4, hh - 1, c); break;
+    case 'seaweed': g.box(hx, headY - 1, hw, 3, c); for (let j = 0; j < 9; j++) { g.set(hx - 1 + ((j >> 2) % 2), headY + 1 + j, shade(c, 0.1)); g.set(hx + 1, headY + 1 + j * 0.7, shade(c, -0.15)); } break;
+  }
+  if (id === 'leader') { g.box(hx + 1, headY - 2, hw - 2, 2, '#f07a2a'); g.box(hx + 2, headY - 4, hw - 4, 2, '#f7f2ea'); g.box(hx + 3, headY - 6, 2, 2, '#f07a2a'); }
+  if (id === 'mutant') { g.box(hx - 2, headY + 2, 3, 3, shade(p.skin, -0.1)); g.set(hx + 2, headY + 2, '#ffd84a'); g.set(hx + 4, headY + 1, '#ffd84a'); }
+  if (id === 'giant') { g.set(hx + 2, headY + 2, shade(p.skin, -0.3)); }
+  if (id === 'plague') { g.set(hx + 2, headY + 2, '#dbe86e'); g.set(hx + 5, headY + 1, '#dbe86e'); }
+  if (id === 'drowned') g.box(hx + 2, headY - 3, 2, 2, '#e8784a');
+  if (!opt.noArm) drawArm(false);
+  return g.outline();
+}

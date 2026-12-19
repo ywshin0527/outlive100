@@ -1,90 +1,102 @@
-// OUTLIVE 100 — 입력: 키보드·마우스·터치(조이스틱, 버튼)
-import { G } from './state.js';
-import { HUD } from './render.js';
+// OUTLIVE 100 — 입력 (키보드·마우스·터치)
+import { VW } from './data.js';
 
-const keys = new Set();
-const pressed = new Set();
-export const inp = { mx: 0, my: 0, run: false, crouch: false, aiming: false, aim: 0, useHeld: false, joy: null, runToggle: false, crouchToggle: false };
-let mouse = { x: 0, y: 0, moved: 0, down: false };
-let touchUse = null, joyTouch = null;
+export const IN = { keys: {}, press: {}, mouse: false, rclick: false, sx: 0, sy: 0, wheel: 0, joyX: 0, joyY: 0, joyId: null, btnHeld: {}, btnPress: {}, touchMode: false };
+let viewRef = null;
+export function bindView(v) { viewRef = v; }
+export function isTouch() { return IN.touchMode; }
 
-export function wasPressed(k) { if (pressed.has(k)) { pressed.delete(k); return true; } return false; }
-export function clearPressed() { pressed.clear(); }
-export function anyKey() { return pressed.size > 0; }
+const KEYMAP = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', Space: 'jump', ShiftLeft: 'dash', ShiftRight: 'dash', KeyF: 'kick', KeyQ: 'nade', KeyR: 'reload', KeyE: 'kick', Escape: 'pause', KeyP: 'pause' };
 
-export function initInput(cv, onUiTap) {
+export function initInput(canvas, onAnyInput) {
   addEventListener('keydown', e => {
-    if (e.target.tagName === 'INPUT') return;
-    const k = e.key.toLowerCase();
-    if (!keys.has(k)) pressed.add(k);
-    keys.add(k);
-    if (['tab', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
-    G.touch = false;
+    onAnyInput?.();
+    IN.touchMode = false;
+    const k = KEYMAP[e.code];
+    if (/^Digit[1-7]$/.test(e.code)) IN.press['w' + e.code.slice(5)] = true;
+    if (!k) return;
+    if (!IN.keys[k]) IN.press[k] = true;
+    IN.keys[k] = true;
+    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   });
-  addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-  addEventListener('blur', () => keys.clear());
-  const pos = e => { const r = cv.getBoundingClientRect(), d = G.dpr || 1; return { x: (e.clientX - r.left) * d, y: (e.clientY - r.top) * d }; };
-  cv.addEventListener('mousemove', e => { const p = pos(e); mouse.x = p.x; mouse.y = p.y; mouse.moved = performance.now(); });
-  cv.addEventListener('mousedown', e => {
-    G.touch = false;
-    const p = pos(e); mouse.x = p.x; mouse.y = p.y;
-    if (onUiTap(p.x, p.y)) return;
-    if (e.button === 0) { mouse.down = true; pressed.add('mouse0'); }
-    if (e.button === 2) pressed.add('mouse2');
-  });
-  addEventListener('mouseup', () => { mouse.down = false; });
-  cv.addEventListener('contextmenu', e => e.preventDefault());
-  cv.addEventListener('wheel', e => { if (G.mode !== 'play') return; const p = G.player; p.sel = (p.sel + (e.deltaY > 0 ? 1 : 5)) % 6; }, { passive: true });
-
+  addEventListener('keyup', e => { const k = KEYMAP[e.code]; if (k) IN.keys[k] = false; });
+  addEventListener('blur', () => { IN.keys = {}; IN.mouse = false; IN.press.blur = true; });
+  canvas.addEventListener('mousedown', e => { onAnyInput?.(); IN.touchMode = false; if (e.button === 0) IN.mouse = true; if (e.button === 2) IN.press.kick = true; });
+  addEventListener('mouseup', e => { if (e.button === 0) IN.mouse = false; });
+  addEventListener('mousemove', e => { IN.sx = e.clientX; IN.sy = e.clientY; });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('wheel', e => { IN.wheel += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
   // 터치
-  const tpos = t => { const r = cv.getBoundingClientRect(), d = G.dpr || 1; return { x: (t.clientX - r.left) * d, y: (t.clientY - r.top) * d }; };
-  cv.addEventListener('touchstart', e => {
-    e.preventDefault(); G.touch = true;
+  const tmap = new Map();
+  const handle = (e, type) => {
+    e.preventDefault(); onAnyInput?.(); IN.touchMode = true;
+    const Lo = touchLayout();
     for (const t of e.changedTouches) {
-      const p = tpos(t);
-      const b = HUD.buttons.find(b => Math.hypot(b.x - p.x, b.y - p.y) < b.r * 1.15);
-      if (b) {
-        if (b.id === 'use') { touchUse = t.identifier; inp.useHeld = true; pressed.add('mouse0'); }
-        else if (b.id === 'run') inp.runToggle = !inp.runToggle;
-        else if (b.id === 'crouch') inp.crouchToggle = !inp.crouchToggle;
-        else pressed.add('btn_' + b.id);
-        continue;
+      const x = t.clientX, y = t.clientY;
+      if (type === 'start') {
+        const bt = Lo.btns.find(b => Math.hypot(b.x - x, b.y - y) < b.r * 1.15);
+        if (bt) { tmap.set(t.identifier, bt.id); IN.btnHeld[bt.id] = true; IN.btnPress[bt.id] = true; continue; }
+        if (x < innerWidth * 0.5 && IN.joyId === null) { IN.joyId = t.identifier; Lo.joy.x = x; Lo.joy.y = y; joyAnchor = { x, y }; tmap.set(t.identifier, 'joy'); }
+      } else if (type === 'move') {
+        if (tmap.get(t.identifier) === 'joy') { const r = Lo.joy.r; IN.joyX = Math.max(-1, Math.min(1, (x - joyAnchor.x) / r)); const ny = Math.max(-1, Math.min(1, (y - joyAnchor.y) / r)); if (ny > 0.6 && IN.joyY <= 0.6) IN.btnPress.down = true; IN.joyY = ny; }
+      } else {
+        const id = tmap.get(t.identifier); tmap.delete(t.identifier);
+        if (id === 'joy') { IN.joyId = null; IN.joyX = 0; IN.joyY = 0; joyAnchor = null; }
+        else if (id) IN.btnHeld[id] = false;
       }
-      if (onUiTap(p.x, p.y)) continue;
-      if (p.x < cv.width * 0.5 && joyTouch === null) { joyTouch = t.identifier; inp.joy = { ox: p.x, oy: p.y, dx: 0, dy: 0 }; }
     }
-  }, { passive: false });
-  cv.addEventListener('touchmove', e => {
-    e.preventDefault();
-    for (const t of e.changedTouches) if (t.identifier === joyTouch && inp.joy) {
-      const p = tpos(t), R = 70 * Math.max(1, HUD.k || 1);
-      let dx = (p.x - inp.joy.ox) / R, dy = (p.y - inp.joy.oy) / R; const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
-      inp.joy.dx = dx; inp.joy.dy = dy;
-    }
-  }, { passive: false });
-  const end = e => { for (const t of e.changedTouches) { if (t.identifier === joyTouch) { joyTouch = null; inp.joy = null; } if (t.identifier === touchUse) { touchUse = null; inp.useHeld = false; } } };
-  cv.addEventListener('touchend', end); cv.addEventListener('touchcancel', end);
+  };
+  canvas.addEventListener('touchstart', e => handle(e, 'start'), { passive: false });
+  canvas.addEventListener('touchmove', e => handle(e, 'move'), { passive: false });
+  canvas.addEventListener('touchend', e => handle(e, 'end'), { passive: false });
+  canvas.addEventListener('touchcancel', e => handle(e, 'end'), { passive: false });
+}
+let joyAnchor = null;
+
+export function touchLayout() {
+  const W = innerWidth, H = innerHeight, u = Math.min(W, H) / 400;
+  const r = 34 * u;
+  const fx = W - 70 * u, fy = H - 80 * u;
+  const joy = { x: joyAnchor?.x ?? 100 * u, y: joyAnchor?.y ?? H - 100 * u, r: 56 * u };
+  return {
+    joy,
+    btns: [
+      { id: 'fire', label: '사격', x: fx, y: fy, r: r * 1.35 },
+      { id: 'jump', label: '점프', x: fx - 92 * u, y: fy + 18 * u, r },
+      { id: 'dash', label: '대시', x: fx - 70 * u, y: fy - 72 * u, r: r * 0.85 },
+      { id: 'kick', label: '발차기', x: fx + 4 * u, y: fy - 96 * u, r: r * 0.85 },
+      { id: 'nade', label: '수류탄', x: fx - 150 * u, y: fy - 40 * u, r: r * 0.8 },
+      { id: 'swap', label: '총', x: W - 40 * u, y: 40 * u + 60 * u, r: r * 0.7 },
+      { id: 'pause', label: 'II', x: W - 40 * u, y: 36 * u, r: r * 0.6 },
+    ],
+  };
 }
 
-export function pollInput() {
-  let mx = 0, my = 0;
-  if (keys.has('w') || keys.has('arrowup')) my -= 1;
-  if (keys.has('s') || keys.has('arrowdown')) my += 1;
-  if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
-  if (keys.has('d') || keys.has('arrowright')) mx += 1;
-  if (inp.joy) { mx = inp.joy.dx; my = inp.joy.dy; if (Math.hypot(mx, my) < 0.2) mx = my = 0; }
-  inp.mx = mx; inp.my = my;
-  if (wasPressed('c') || wasPressed('control')) inp.crouchToggle = !inp.crouchToggle;
-  inp.crouch = inp.crouchToggle;
-  inp.run = keys.has('shift') || inp.runToggle;
-  if (inp.run && inp.crouchToggle && (keys.has('shift'))) { inp.crouchToggle = false; inp.crouch = false; }
-  inp.useHeld = inp.useHeld || mouse.down || keys.has(' ');
-  if (!G.touch && G.cam && G.player) {
-    inp.aiming = true;
-    const S = G.S || 3;
-    inp.aim = Math.atan2(mouse.y / S + G.cam.y - (G.player.y - 4), mouse.x / S + G.cam.x - G.player.x);
-    inp.target = { x: mouse.x / S + G.cam.x, y: mouse.y / S + G.cam.y };
-  } else inp.aiming = false;
+// 매 프레임 입력 상태 만들기
+export function readInput(G, view) {
+  const k = IN.keys, pr = IN.press, bp = IN.btnPress, p = G.p;
+  const inp = {
+    mx: (k.right ? 1 : 0) - (k.left ? 1 : 0),
+    jumpPress: !!(pr.jump || bp.jump || (pr.up && !IN.touchMode)),
+    jumpHeld: !!(k.jump || k.up || IN.btnHeld.jump),
+    down: !!(k.down || IN.joyY > 0.6), downPress: !!(pr.down || bp.down),
+    dash: !!(pr.dash || bp.dash), kick: !!(pr.kick || bp.kick), nade: !!(pr.nade || bp.nade), reload: !!pr.reload,
+    fire: IN.mouse || !!IN.btnHeld.fire, aim: 0,
+    pause: !!(pr.pause || bp.pause || pr.blur), blur: !!pr.blur, swap: bp.swap ? 1 : 0, wsel: null,
+  };
+  if (IN.wheel) { inp.swap = IN.wheel > 0 ? 1 : -1; IN.wheel = 0; }
+  for (let i = 1; i <= 7; i++) if (pr['w' + i]) inp.wsel = i;
+  if (IN.touchMode) {
+    if (Math.abs(IN.joyX) > 0.25) inp.mx = Math.sign(IN.joyX) * Math.min(1, Math.abs(IN.joyX) * 1.4);
+    // 가까운 좀비 자동 조준
+    let best = null, bd = 260;
+    if (p) for (const z of G.zs) { if (z.dead || z.hidden) continue; const d = Math.hypot(z.x - p.x, (z.y - z.h / 2) - (p.y - 15)); if (d < bd) { bd = d; best = z; } }
+    if (best) inp.aim = Math.atan2((best.y - best.h * 0.55) - (p.y - 15), best.x - p.x);
+    else inp.aim = (inp.mx ? (inp.mx > 0 ? 0 : Math.PI) : (p && p.face < 0 ? Math.PI : 0)) + (IN.joyY < -0.5 ? -0.6 * (inp.mx >= 0 && (!p || p.face > 0) ? 1 : -1) : 0);
+  } else if (p && viewRef) {
+    const wx = (IN.sx - view.ox) / view.s + G.cam.x, wy = (IN.sy - view.oy) / view.s;
+    inp.aim = Math.atan2(wy - (p.y - 15), wx - p.x);
+  }
+  IN.press = {}; IN.btnPress = {};
   return inp;
 }
-export function endFrame() { if (!G.touch) inp.useHeld = false; else inp.useHeld = touchUse !== null; }

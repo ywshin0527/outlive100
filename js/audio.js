@@ -50,6 +50,15 @@ export const sfx = {
   eat: () => { for (let k = 0; k < 3; k++) setTimeout(() => burst({ dur: 0.05, f: 1200, vol: 0.12 }), k * 90); },
   day: () => { [523, 659, 784].forEach((f, k) => setTimeout(() => tone({ f, dur: 0.3, type: 'triangle', vol: 0.08 }), k * 150)); },
   night: () => { [392, 330, 262].forEach((f, k) => setTimeout(() => tone({ f, dur: 0.4, type: 'triangle', vol: 0.08 }), k * 200)); },
+  kick: () => { burst({ dur: 0.08, f: 500, vol: 0.5 }); tone({ f: 160, f2: 70, dur: 0.1, type: 'sine', vol: 0.4 }); },
+  dash: () => burst({ dur: 0.14, f: 2400, type: 'bandpass', q: 1.5, vol: 0.18 }),
+  jump: () => tone({ f: 300, f2: 520, dur: 0.08, type: 'triangle', vol: 0.05 }),
+  coin: () => tone({ f: 1320 + Math.random() * 200, dur: 0.05, type: 'square', vol: 0.035 }),
+  level: () => { [523, 659, 784, 1047].forEach((f, k) => setTimeout(() => tone({ f, dur: 0.18, type: 'square', vol: 0.06 }), k * 80)); },
+  flame: () => burst({ dur: 0.08, f: 700, vol: 0.12 }),
+  rocket: () => { burst({ dur: 0.3, f: 900, vol: 0.5, decay: 0.3 }); tone({ f: 200, f2: 80, dur: 0.3, type: 'sawtooth', vol: 0.08 }); },
+  zhit: () => burst({ dur: 0.04, f: 900, vol: 0.18 }),
+  block: () => tone({ f: 1800, f2: 1500, dur: 0.05, type: 'square', vol: 0.05 }),
   heli: () => { for (let k = 0; k < 24; k++) setTimeout(() => burst({ dur: 0.06, f: 250, vol: 0.4 }), k * 80); },
 };
 
