@@ -2,13 +2,12 @@
 import { G, update, switchWeapon } from './game.js';
 import { WEAPON_ORDER } from './data.js';
 import { render, resize, view } from './render.js';
-import { initInput, readInput, bindView } from './input.js';
-import { showTitle, showPause, showPerk, showClear, showDead, uiOpen, hide } from './ui.js';
+import { initInput, readInput } from './input.js';
+import { showTitle, showPause, showPanel, closePanel, showDawn, showDead, showEnding, uiOpen, hide } from './ui.js';
 import { initAudio } from './audio.js';
 
 const canvas = document.getElementById('game');
 resize(); addEventListener('resize', resize);
-bindView(view);
 initInput(canvas, () => initAudio());
 window.__G = G;
 
@@ -23,13 +22,13 @@ function loop(now) {
       if (inp.swap) switchWeapon(inp.swap);
       if (inp.wsel) switchWeapon(WEAPON_ORDER[inp.wsel - 1]);
       update(dt, inp);
-      if (G.mode === 'play' && G.levelUps > 0 && !G.p.dead && G.hitstop <= 0) { G.levelUps--; showPerk(); }
+      if (G.mode === 'panel') showPanel();
     }
-  } else if (G.mode === 'clear') {
-    update(dt, inp);
-    if (G.clearT > 0.8 && !uiOpen()) showClear();
-  } else if (G.mode === 'pause' && inp.pause && !inp.blur) { hide(); G.mode = 'play';
-  } else if (G.mode === 'dead' && !uiOpen()) showDead();
+  } else if (G.mode === 'panel' && inp.pause && !inp.blur) closePanel();
+  else if (G.mode === 'pause' && inp.pause && !inp.blur) { hide(); G.mode = 'play'; }
+  else if (G.mode === 'dawn' && !uiOpen()) showDawn();
+  else if (G.mode === 'dead' && !uiOpen()) showDead();
+  else if (G.mode === 'ending' && !uiOpen()) showEnding();
   canvas.classList.toggle('play', G.mode === 'play');
   render();
   requestAnimationFrame(loop);
