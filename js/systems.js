@@ -3,7 +3,7 @@ import { TILE, DAY_SECONDS, TOTAL_DAYS, CHECKPOINT_EVERY, DIFFICULTY, DISTRICTS,
 import { G, josa, rand, randi, dist, toast, logEvent, addItem, removeItem, countItem, hasAll, payAll, addStorage, ensureInv, pickWeighted, isNight, inShelter, DAY_PART, makeNoise } from './state.js';
 import { World, T, PROPS, MAP_W, MAP_H } from './world.js';
 import { renderGround } from './gfx.js';
-import { makeZombie, updateZombie, companionDied, damageZombie } from './zombies.js';
+import { makeZombie, updateZombie, companionDied, damageZombie, alertZombie } from './zombies.js';
 import { makePlayer, updatePlayer, gainXp } from './player.js';
 import { updateFx, pickupDrops, burst } from './fx.js';
 import { sfx, setAmbient } from './audio.js';
@@ -23,7 +23,7 @@ function baseState(diffKey, seed, endless) {
   G.seed = seed;
   G.world = new World(seed);
   G.day = 1; G.time = 4; G.chapter = endless ? 10 : 1; G.weather = 'clear';
-  G.zombies = []; G.drops = []; G.projectiles = []; G.fires = []; G.corpses = []; G.traps = []; G.effects = []; G.noises = []; G.toasts = []; G.leaders = [];
+  G.zombies = []; G.drops = []; G.projectiles = []; G.fires = []; G.corpses = []; G.splats = []; G.combo = 0; G.comboT = 0; G.raidT = 75; G.traps = []; G.effects = []; G.noises = []; G.toasts = []; G.leaders = [];
   G.companions = []; G.trader = null; G.drop = null;
   G.shelter = { lv: Object.fromEntries(Object.entries(UPGRADES).map(([k, u]) => [k, u.start])), storage: {} };
   G.skills = { melee: { lv: 1, xp: 0 }, shoot: { lv: 1, xp: 0 }, craft: { lv: 1, xp: 0 }, stealth: { lv: 1, xp: 0 } };
@@ -38,9 +38,9 @@ function baseState(diffKey, seed, endless) {
 export function newGame(diffKey, endless = false) {
   baseState(diffKey, (Math.random() * 1e9) | 0, endless);
   const p = G.player; ensureInv();
-  addItem('water', 1); addItem('canned', 1); addItem('bandage', 1);
+  addItem('pistol', 1); addItem('bat', 1); addItem('water', 1); addItem('canned', 1); addItem('bandage', 1); addItem('ammo9', 72);
   Object.assign(G.shelter.storage, { wood: 6, cloth: 2, nails: 4, canned: 1, water: 2 });
-  if (endless) { addItem('bat', 1); Object.assign(G.shelter.storage, { wood: 12, nails: 8, scrap: 4 }); }
+  if (endless) { addItem('smg', 1); addItem('ammo9', 90); Object.assign(G.shelter.storage, { wood: 12, nails: 8, scrap: 4 }); }
   setupWorldState({ barHp: [60, 100, 100] });
   const meta = loadMeta();
   G.tut = endless || meta.tutorialDone ? -1 : 0;
@@ -225,7 +225,7 @@ export function startSleep() { const p = G.player; p.sleeping = true; p.action =
 export function stopSleep(msg) { const p = G.player; if (!p.sleeping) return; p.sleeping = false; p.x = (G.world.props.find(q => q.type === 'bed').x + 1.6) * TILE; if (msg) toast(msg, '#ff8a7a', 3); }
 
 // ---------- 스폰 ----------
-const DENSITY = { home: 9, market: 13, school: 13, hospital: 15, police: 15, factory: 15, port: 15, downtown: 21, military: 19 };
+const DENSITY = { home: 14, market: 19, school: 19, hospital: 21, police: 21, factory: 21, port: 21, downtown: 28, military: 26 };
 function typePool(maxFrom, opts = {}) {
   const list = Object.entries(ZOMBIES).filter(([k, d]) => d.from <= maxFrom && (d.weight > 0 || (k === 'fog' && G.weather === 'fog') || (k === 'drowned' && opts.water))).map(([k, d]) => [k, k === 'fog' ? 6 : k === 'drowned' ? 7 : d.weight]);
   return list.length ? list : [['wanderer', 1]];
@@ -265,6 +265,22 @@ function spawnAmbient() {
   let type = pickWeighted(typePool(Math.min(maxFrom, G.chapter), { water }));
   if (type === 'lurker' && ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => W.get(s.tx + a, s.ty + b) === T.WALL)) type = 'wanderer';
   makeZombie(type, s.x, s.y, 'wander');
+}
+// 낮 습격: 일정 시간마다 좀비 무리가 플레이어에게 몰려온다
+function updateRaid(dt) {
+  if (G.tut >= 0 || isNight() || inShelter(G.player)) return;
+  G.raidT -= dt;
+  if (G.raidT > 0) return;
+  G.raidT = rand(55, 85);
+  const p = G.player, n = Math.round((4 + Math.min(G.day, 60) * 0.12) * G.diff.zCount);
+  let made = 0;
+  for (let q = 0; q < n * 3 && made < n; q++) {
+    const s = freeSpot(p.x, p.y, 13, 20); if (!s) continue;
+    const di = s.di >= 0 ? DISTRICTS[s.di] : null;
+    const type = pickWeighted(typePool(Math.min(Math.max(di ? di.ch : 1, G.chapter - 2, 1), G.chapter), {}));
+    const z = makeZombie(type, s.x, s.y, 'wander'); alertZombie(z, p.x, p.y, true); made++;
+  }
+  if (made) { toast(`좀비 ${made}마리가 몰려와요!`, '#ff8a6a', 2.5); sfx.scream(); }
 }
 function despawn() {
   const p = G.player;
@@ -402,7 +418,7 @@ function updateTutorial(dt) {
   if (step.id === 'loot') done = f.loot;
   if (step.id === 'stats') done = f.t > 7;
   if (step.id === 'craft') done = f.craft;
-  if (step.id === 'fight') { if (!f.spawned) { f.spawned = true; f.killsAt = G.stats.kills; const sc = G.world.shelterSpawn; const z = makeZombie('wanderer', sc.x + 10, sc.y + 120, 'sus'); z.tx = sc.x; z.ty = sc.y + 90; z.timer = 30; z.hp = z.maxHp = 18; } done = G.stats.kills > f.killsAt; }
+  if (step.id === 'fight') { if (!f.spawned) { f.spawned = true; f.killsAt = G.stats.kills; const sc = G.world.shelterSpawn; for (let q = 0; q < 5; q++) { const z = makeZombie('wanderer', sc.x - 40 + q * 20, sc.y + 130 + (q % 2) * 16, 'sus'); z.tx = sc.x; z.ty = sc.y + 80; z.timer = 30; z.hp = z.maxHp = 24; alertZombie(z, sc.x, sc.y + 60, true); } } done = G.stats.kills >= f.killsAt + 5; }
   if (step.id === 'barricade') done = f.barricade;
   if (step.id === 'night') done = f.night || isNight();
   if (done) { G.tut++; f.t = 0; sfx.ui(); if (G.tut >= TUTORIAL.length) { finishTutorial(); toast('튜토리얼 완료! 이제 100일을 살아남으세요', '#ffd84a', 4); } }
@@ -456,6 +472,7 @@ function stepWorld(dt, inp) {
   }
   // 스폰
   G.spawnT -= dt;
+  updateRaid(dt);
   if (G.spawnT <= 0) { G.spawnT = 0.7; spawnAmbient(); despawn(); }
   if (isNight() && G.tut < 0) { G.hordeT -= dt; if (G.hordeT <= 0) { G.hordeT = G.day >= 100 ? 7 : 12; spawnHorde(); } }
   G.leaders = G.zombies.filter(z => z.def.leader && z.state !== 'dead');

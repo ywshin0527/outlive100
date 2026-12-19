@@ -84,12 +84,14 @@ export const ITEMS = {
   axe:      { ko: '소방 도끼', type: 'melee', dmg: 28, dur: 70, rate: 0.65, reach: 19, desc: '강하지만 느려요.' },
   machete:  { ko: '마체테', type: 'melee', dmg: 22, dur: 90, rate: 0.38, reach: 18, desc: '빠르고 날카로워요.' },
   spear:    { ko: '창', type: 'melee', dmg: 16, dur: 50, rate: 0.5, reach: 28, desc: '멀리서 찌를 수 있어요.' },
-  pistol:   { ko: '권총', type: 'gun', dmg: 26, ammo: 'ammo9', rate: 0.4, noise: 300, spread: 0.05, range: 200, desc: '총소리가 커서 좀비를 불러요.' },
-  shotgun:  { ko: '산탄총', type: 'gun', dmg: 13, pellets: 6, ammo: 'shells', rate: 0.9, noise: 380, spread: 0.32, range: 120, desc: '가까이서 강력해요. 아주 시끄러워요.' },
-  rifle:    { ko: '소총', type: 'gun', dmg: 45, ammo: 'ammo556', rate: 0.25, noise: 360, spread: 0.03, range: 280, desc: '군기지의 강력한 총.' },
-  ammo9:    { ko: '권총탄', type: 'ammo', stack: 60, desc: '권총 탄약.' },
-  shells:   { ko: '산탄', type: 'ammo', stack: 30, desc: '산탄총 탄약.' },
-  ammo556:  { ko: '소총탄', type: 'ammo', stack: 90, desc: '소총 탄약.' },
+  // 총: mag=탄창, reload=재장전(초), rate=발사 간격(누르고 있으면 계속 발사), pierce=관통 수
+  pistol:   { ko: '권총', type: 'gun', dmg: 24, ammo: 'ammo9', rate: 0.16, mag: 12, reload: 0.8, noise: 230, spread: 0.04, range: 220, desc: '기본 총. 누르고 있으면 빠르게 쏴요. R로 재장전.' },
+  smg:      { ko: '기관단총', type: 'gun', dmg: 13, ammo: 'ammo9', rate: 0.07, mag: 30, reload: 1.2, noise: 260, spread: 0.11, range: 190, desc: '권총탄을 쓰는 연사 총. 탄을 빨리 써요.' },
+  shotgun:  { ko: '산탄총', type: 'gun', dmg: 12, pellets: 7, ammo: 'shells', rate: 0.5, mag: 6, reload: 1.3, noise: 320, spread: 0.3, range: 130, desc: '가까이서 무리를 한 번에 날려 버려요.' },
+  rifle:    { ko: '소총', type: 'gun', dmg: 38, ammo: 'ammo556', rate: 0.11, mag: 30, reload: 1.4, noise: 330, spread: 0.035, range: 280, pierce: 2, desc: '연사되는 강력한 총. 좀비를 꿰뚫어요.' },
+  ammo9:    { ko: '권총탄', type: 'ammo', stack: 150, desc: '권총·기관단총 탄약.' },
+  shells:   { ko: '산탄', type: 'ammo', stack: 48, desc: '산탄총 탄약.' },
+  ammo556:  { ko: '소총탄', type: 'ammo', stack: 150, desc: '소총 탄약.' },
   bottle:   { ko: '빈 병', type: 'throw', stack: 6, noise: 170, desc: '던지면 깨지는 소리로 좀비를 유인해요.' },
   molotov:  { ko: '화염병', type: 'throw', stack: 4, fire: true, noise: 120, desc: '불바다를 만들어요.' },
   grenade:  { ko: '수류탄', type: 'throw', stack: 4, boom: true, noise: 400, desc: '넓은 범위에 큰 피해.' },
@@ -109,8 +111,9 @@ export const RECIPES = [
   { out: 'pipe', n: 1, lv: 2, need: { scrap: 4 } },
   { out: 'medkit', n: 1, lv: 3, need: { bandage: 2, pills: 1, cloth: 2 } },
   { out: 'machete', n: 1, lv: 3, need: { scrap: 5, wood: 1, parts: 1 } },
-  { out: 'ammo9', n: 8, lv: 3, need: { scrap: 2, parts: 1 } },
-  { out: 'shells', n: 4, lv: 3, need: { scrap: 2, parts: 1 } },
+  { out: 'ammo9', n: 15, lv: 1, need: { scrap: 1 } },
+  { out: 'shells', n: 6, lv: 2, need: { scrap: 2 } },
+  { out: 'ammo556', n: 15, lv: 3, need: { scrap: 2, parts: 1 } },
 ];
 
 // 은신처 업그레이드. 레벨별 비용
@@ -127,20 +130,20 @@ export const UPGRADES = {
 
 // 상자 종류별 물자 (지역 가중치 포함)
 export const LOOT = {
-  house:    [['canned', 3], ['snack', 4], ['water', 4], ['soda', 2], ['cloth', 4], ['wood', 3], ['bandage', 2], ['bottle', 3], ['seeds', 1], ['coffee', 1]],
-  shop:     [['canned', 5], ['snack', 6], ['water', 5], ['soda', 4], ['coffee', 2], ['bottle', 3], ['cloth', 2], ['seeds', 2]],
-  school:   [['snack', 4], ['water', 3], ['cloth', 3], ['wood', 4], ['nails', 3], ['bandage', 2], ['bat', 1], ['bottle', 2]],
-  hospital: [['bandage', 6], ['pills', 4], ['medkit', 1], ['cloth', 4], ['water', 3], ['coffee', 1]],
-  police:   [['ammo9', 5], ['pistol', 1], ['shells', 2], ['shotgun', 0.4], ['bandage', 3], ['canned', 2], ['coffee', 2]],
-  factory:  [['scrap', 6], ['parts', 4], ['fuel', 3], ['nails', 5], ['wood', 3], ['elec', 1], ['pipe', 1], ['axe', 0.6]],
-  port:     [['canned', 4], ['water', 3], ['fuel', 3], ['scrap', 3], ['cloth', 3], ['parts', 2], ['shells', 1]],
-  downtown: [['canned', 3], ['water', 3], ['elec', 3], ['parts', 2], ['medkit', 1], ['pills', 2], ['ammo9', 2], ['machete', 0.5]],
-  military: [['radio', 2], ['ammo556', 4], ['rifle', 0.6], ['grenade', 2], ['medkit', 2], ['canned', 3], ['elec', 2], ['parts', 2]],
-  car:      [['fuel', 3], ['scrap', 2], ['water', 2], ['snack', 2], ['parts', 1], ['bottle', 2]],
-  drop:     [['medkit', 2], ['canned', 3], ['water', 3], ['ammo9', 2], ['parts', 2], ['elec', 2], ['grenade', 1], ['pills', 2]],
+  house:    [['ammo9', 3], ['pistol', 0.3], ['canned', 3], ['snack', 4], ['water', 4], ['soda', 2], ['cloth', 4], ['wood', 3], ['bandage', 2], ['bottle', 3], ['seeds', 1], ['coffee', 1]],
+  shop:     [['ammo9', 2], ['shotgun', 0.3], ['canned', 5], ['snack', 6], ['water', 5], ['soda', 4], ['coffee', 2], ['bottle', 3], ['cloth', 2], ['seeds', 2]],
+  school:   [['ammo9', 2], ['smg', 0.3], ['snack', 4], ['water', 3], ['cloth', 3], ['wood', 4], ['nails', 3], ['bandage', 2], ['bat', 1], ['bottle', 2]],
+  hospital: [['ammo9', 2], ['bandage', 6], ['pills', 4], ['medkit', 1], ['cloth', 4], ['water', 3], ['coffee', 1]],
+  police:   [['ammo9', 6], ['smg', 1], ['shells', 3], ['shotgun', 0.8], ['bandage', 3], ['canned', 2], ['coffee', 2]],
+  factory:  [['ammo9', 2], ['shells', 1], ['scrap', 6], ['parts', 4], ['fuel', 3], ['nails', 5], ['wood', 3], ['elec', 1], ['pipe', 1], ['axe', 0.6]],
+  port:     [['ammo9', 2], ['shotgun', 0.4], ['canned', 4], ['water', 3], ['fuel', 3], ['scrap', 3], ['cloth', 3], ['parts', 2], ['shells', 1]],
+  downtown: [['canned', 3], ['water', 3], ['elec', 3], ['parts', 2], ['medkit', 1], ['pills', 2], ['ammo9', 4], ['ammo556', 1], ['smg', 0.6], ['machete', 0.5]],
+  military: [['radio', 2], ['ammo556', 6], ['rifle', 1], ['grenade', 2], ['medkit', 2], ['canned', 3], ['elec', 2], ['parts', 2]],
+  car:      [['ammo9', 3], ['shells', 1], ['fuel', 3], ['scrap', 2], ['water', 2], ['snack', 2], ['parts', 1], ['bottle', 2]],
+  drop:     [['medkit', 2], ['canned', 3], ['water', 3], ['ammo9', 4], ['shells', 2], ['ammo556', 2], ['smg', 1], ['rifle', 0.5], ['parts', 2], ['elec', 2], ['grenade', 1], ['pills', 2]],
 };
 
-export const LOOT_AMOUNT = { ammo9: [4, 10], ammo556: [6, 15], shells: [2, 5], wood: [1, 3], cloth: [1, 3], nails: [2, 5], scrap: [1, 3] };
+export const LOOT_AMOUNT = { ammo9: [12, 24], ammo556: [12, 25], shells: [4, 8], wood: [1, 3], cloth: [1, 3], nails: [2, 5], scrap: [1, 3] };
 
 export const COMPANION_NAMES = [
   { name: '민수', look: { skin: '#e8b98f', hair: '#1f1a17', hairStyle: 'short', shirt: '#3d6fa8', pants: '#383c46', shoes: '#2a2a2a' } },
@@ -178,8 +181,7 @@ export const TUTORIAL = [
   { id: 'move', text: 'WASD(모바일은 왼쪽 조이스틱)로 움직여 보세요.' },
   { id: 'loot', text: '빛나는 상자나 가구에 다가가 E(모바일은 [손] 버튼)로 뒤져 보세요.' },
   { id: 'stats', text: '왼쪽 위 수치를 확인하세요. 배고픔·목마름이 0이 되면 체력이 줄어요. 음식은 가방(Tab)에서 먹어요.' },
-  { id: 'craft', text: '은신처 작업대에서 E를 눌러 [몽둥이]를 만들어 보세요. (나무판자 3개)' },
-  { id: 'fight', text: '좀비가 나타났어요! 클릭(모바일은 [공격])으로 공격하세요. 뒤에서 몰래 때리면 피해가 커요.' },
+  { id: 'fight', text: '좀비들이 몰려와요! 마우스로 조준하고 클릭(누르고 있으면 연사)으로 쏘세요. R은 재장전. 모바일은 [사격]이 자동 조준해요.' },
   { id: 'barricade', text: '은신처 문의 바리케이드에서 E를 길게 눌러 나무판자로 수리하세요.' },
   { id: 'night', text: '밤이 오면 좀비가 은신처로 몰려와요. 은신처 안에서 버티거나 침대에서 잠을 자세요.' },
 ];

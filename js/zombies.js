@@ -298,6 +298,17 @@ export function killZombie(z, src) {
   if (z.def.gas) { G.fires.push({ kind: 'gas', x: z.x, y: z.y, r: 28, t: 5 }); toast('독가스! 피하세요', '#c9e66a', 1.5); }
   if (z.def.leader) { toast('무리 대장을 쓰러뜨렸어요! 무리가 흩어집니다', '#ffd84a', 3); for (const o of G.zombies) if (o.state !== 'dead' && !o.def.boss && dist(o, z) < 160) { o.state = 'flee'; o.timer = 5; } logEvent('무리 대장을 쓰러뜨렸다'); }
   if (z.def.boss) { logEvent(z.type === 'giant' ? '거인을 쓰러뜨렸다' : '변이체를 쓰러뜨렸다'); toast(z.type === 'giant' ? '거인을 쓰러뜨렸어요!' : '변이체를 쓰러뜨렸어요!', '#ffd84a', 4); G.shake = 14; sfx.boom(); }
+  // 연속 처치
+  G.combo = G.comboT > 0 ? G.combo + 1 : 1; G.comboT = 3; G.comboPop = 1;
+  if ([10, 25, 50, 100].includes(G.combo)) { toast(`${G.combo}연속 처치!`, '#ffd84a', 2); sfx.day(); }
+  burst(z.x, z.y, z.def.gas ? '#9ab83a' : '#7a2a24', 10, 90);
+  // 탄약: 들고 있는 총의 탄약을 자주 떨어뜨린다
+  if (src !== 'guard' && Math.random() < (z.def.boss ? 1 : 0.32)) {
+    const hold = G.player.inv[G.player.sel], hd = hold && ITEMS[hold.id];
+    const ammo = hd && hd.type === 'gun' ? hd.ammo : 'ammo9';
+    const amt = ammo === 'shells' ? randi(2, 4) : randi(5, 11);
+    spawnDrop(ammo, z.x + rand(-5, 5), z.y + rand(-5, 5), z.def.boss ? amt * 4 : amt);
+  }
   // 떨어뜨리는 물자
   let chance = z.def.rich ? 0.75 : z.def.boss ? 1 : 0.12;
   if (Math.random() < chance) {

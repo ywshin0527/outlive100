@@ -56,7 +56,7 @@ export function addItem(id, n = 1, extra = {}) {
     const i = order.find(i => !p.inv[i]);
     if (i === undefined) break;
     const k = Math.min(n, max);
-    p.inv[i] = { id, n: k, ...(def.dur ? { dur: extra.dur ?? def.dur } : {}) };
+    p.inv[i] = { id, n: k, ...(def.dur ? { dur: extra.dur ?? def.dur } : {}), ...(def.mag ? { mag: extra.mag ?? def.mag } : {}) };
     n -= k;
   }
   return n;

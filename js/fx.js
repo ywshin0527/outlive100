@@ -51,6 +51,7 @@ export function updateFx(dt) {
     e.t -= dt;
     if (e.kind === 'part') { e.x += e.vx * dt; e.y += e.vy * dt; e.vx *= 0.9; e.vy *= 0.9; }
     if (e.kind === 'num') e.y -= 20 * dt;
+    if (e.kind === 'shell') { e.x += e.vx * dt; e.y += e.vy * dt; e.vy += 260 * dt; e.vx *= 0.96; }
     if (e.kind === 'ring') e.r += (e.max - e.r) * dt * 6;
   }
   G.effects = G.effects.filter(e => e.t > 0);
@@ -64,7 +65,7 @@ export function updateFx(dt) {
       if (G.world.solidAt(pr.x, pr.y) || pr.t > 2.2) pr.done = true;
       if (Math.hypot(pr.x - G.player.x, pr.y - G.player.y) < 8) { hurtPlayer(12, pr); G.player.infection = Math.min(100, G.player.infection + 6); pr.done = true; }
     }
-    if (pr.kind === 'tracer') { if (pr.t > 0.06) pr.done = true; }
+    if (pr.kind === 'tracer') { if (pr.t > 0.09) pr.done = true; }
   }
   G.projectiles = G.projectiles.filter(p => !p.done);
   for (const f of G.fires) {
@@ -77,12 +78,19 @@ export function updateFx(dt) {
     if (Math.random() < dt * 12) G.effects.push({ kind: 'part', x: f.x + rand(-f.r, f.r) * 0.7, y: f.y + rand(-f.r, f.r) * 0.7, vx: 0, vy: -20, t: 0.5, col: f.kind === 'gas' ? '#b5d24a' : '#ff9a3a' });
   }
   G.fires = G.fires.filter(f => f.t > 0);
+  if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
+  G.comboPop = Math.max(0, (G.comboPop || 0) - dt * 4);
+  if (G.kick) { G.kick.x *= 0.7; G.kick.y *= 0.7; }
+  for (const s of G.splats || []) s.t -= dt;
+  if (G.splats) G.splats = G.splats.filter(s => s.t > 0);
   for (const c of G.corpses) c.t -= dt;
   G.corpses = G.corpses.filter(c => c.t > 0);
   G.traps = G.traps.filter(t => t.uses > 0);
 }
 
 export function drawFxGround(c, t) {
+  for (const s of G.splats || []) { c.globalAlpha = Math.min(1, s.t / 5) * 0.75; c.fillStyle = s.col; c.fillRect(Math.round(s.x - s.r), Math.round(s.y - s.r * 0.6), Math.ceil(s.r * 2), Math.ceil(s.r * 1.2)); }
+  c.globalAlpha = 1;
   for (const f of G.fires) {
     const a = Math.min(1, f.t);
     c.save(); c.globalAlpha = 0.45 * a;
@@ -102,10 +110,16 @@ export function drawFxTop(c) {
   for (const pr of G.projectiles) {
     if (pr.kind === 'throw') { const k = pr.t / pr.dur, x = pr.sx + (pr.ex - pr.sx) * k, y = pr.sy + (pr.ey - pr.sy) * k - Math.sin(k * Math.PI) * 18; c.drawImage(icon(pr.id), Math.round(x - 6), Math.round(y - 6)); }
     if (pr.kind === 'spit') { c.fillStyle = '#ff7ad9'; c.fillRect(pr.x - 2, pr.y - 2, 4, 4); c.fillStyle = '#ffd0f0'; c.fillRect(pr.x - 1, pr.y - 1, 2, 2); }
-    if (pr.kind === 'tracer') { c.strokeStyle = 'rgba(255,240,180,0.9)'; c.lineWidth = 1; c.beginPath(); c.moveTo(pr.x, pr.y); c.lineTo(pr.ex, pr.ey); c.stroke(); }
+    if (pr.kind === 'tracer') {
+      const k = 1 - pr.t / 0.09, mx = pr.x + (pr.ex - pr.x) * Math.min(1, pr.t / 0.03);
+      const my = pr.y + (pr.ey - pr.y) * Math.min(1, pr.t / 0.03);
+      c.strokeStyle = `rgba(255,210,120,${0.35 * k})`; c.lineWidth = 3; c.beginPath(); c.moveTo(mx, my); c.lineTo(pr.ex, pr.ey); c.stroke();
+      c.strokeStyle = `rgba(255,250,220,${k})`; c.lineWidth = 1; c.beginPath(); c.moveTo(mx, my); c.lineTo(pr.ex, pr.ey); c.stroke();
+    }
   }
   for (const e of G.effects) {
     if (e.kind === 'part') { c.fillStyle = e.col; c.fillRect(Math.round(e.x), Math.round(e.y), 2, 2); }
+    if (e.kind === 'shell') { c.fillStyle = e.col; c.fillRect(Math.round(e.x), Math.round(e.y), 2, 1); }
     if (e.kind === 'ring') { c.strokeStyle = `rgba(${e.col},${Math.min(1, e.t) * 0.6})`; c.lineWidth = 1; c.beginPath(); c.arc(e.x, e.y, e.r, 0, 7); c.stroke(); }
     if (e.kind === 'chip') { c.fillStyle = '#a77d52'; c.fillRect(e.x + rand(-6, 6), e.y + rand(-6, 6), 2, 2); }
     if (e.kind === 'swing') { c.strokeStyle = `rgba(255,255,255,${e.t * 3})`; c.lineWidth = 2; c.beginPath(); c.arc(e.x, e.y, e.r, e.a - 0.9, e.a + 0.9); c.stroke(); }

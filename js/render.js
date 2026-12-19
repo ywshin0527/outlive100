@@ -66,6 +66,7 @@ export function render(t, inp) {
   let camX = p.x - lw / 2, camY = p.y - lh / 2;
   camX = Math.max(0, Math.min(Wd.w * TILE - lw, camX)); camY = Math.max(0, Math.min(Wd.h * TILE - lh, camY));
   if (G.shake > 0) { camX += (Math.random() - 0.5) * G.shake; camY += (Math.random() - 0.5) * G.shake; }
+  if (G.kick) { camX += G.kick.x; camY += G.kick.y; }
   camX = Math.round(camX); camY = Math.round(camY);
   G.view = { x: camX, y: camY, w: lw, h: lh }; G.cam = { x: camX, y: camY };
 
@@ -167,7 +168,11 @@ function drawEntity(c, e, t) {
   c.globalAlpha = alpha;
   if (e.def && e.stun > 0) { c.fillStyle = '#ffd84a'; for (let k = 0; k < 3; k++) { const a = t * 5 + k * 2.1; c.fillRect(e.x + Math.cos(a) * 8, y - 2 + Math.sin(a) * 2, 2, 2); } }
   if (e.def && e.windup > 0) { c.fillStyle = 'rgba(255,60,60,0.5)'; c.fillRect(x - 1, y - 1, s.width + 2, s.height + 2); }
+  const held = e === G.player && e.inv[e.sel] && ITEMS[e.inv[e.sel].id];
+  const gunBehind = held && held.type === 'gun' && Math.sin(e.aim) < -0.3;
+  if (gunBehind) drawGun(c, e, held);
   c.drawImage(s, x, y);
+  if (held && held.type === 'gun' && !gunBehind) drawGun(c, e, held);
   c.globalAlpha = 1;
   if (e.state === 'sleep') { c.fillStyle = '#e8f0ff'; c.font = 'bold 7px monospace'; c.fillText('z', e.x + 6, e.y - 12 - (t * 4 % 6)); }
   // 무기 표시 (플레이어)
@@ -292,12 +297,30 @@ function drawHUD(W, H, S, dpr, t, inp) {
       const d = ITEMS[s.id];
       if (s.n > 1) text(String(s.n), x + ss - 6 * k, hy + ss - 6 * k, 13 * k, '#fff', 'right', true);
       if (d.dur) { ctx.fillStyle = '#333'; ctx.fillRect(x + 6 * k, hy + ss - 7 * k, ss - 12 * k, 3 * k); ctx.fillStyle = s.dur / d.dur > 0.3 ? '#7fd06a' : '#e0503f'; ctx.fillRect(x + 6 * k, hy + ss - 7 * k, (ss - 12 * k) * s.dur / d.dur, 3 * k); }
-      if (d.type === 'gun') text(String(countItem(d.ammo)), x + ss - 6 * k, hy + ss - 10 * k, 12 * k, '#ffd84a', 'right', true);
+      if (d.type === 'gun') text(`${s.mag ?? 0}`, x + ss - 6 * k, hy + ss - 6 * k, 13 * k, (s.mag ?? 0) > 0 ? '#ffd84a' : '#ff6a5a', 'right', true);
     }
     HUD.slots.push({ x, y: hy, w: ss, h: ss, i });
   }
-  const sl = p.inv[p.sel];
-  text(sl ? ITEMS[sl.id].ko : '맨손', W / 2, hy - 8 * k, 14 * k, '#dde', 'center', true);
+  const sl = p.inv[p.sel], sd = sl && ITEMS[sl.id];
+  text(sl ? sd.ko : '맨손', W / 2, hy - 8 * k, 14 * k, '#dde', 'center', true);
+  // 탄약 표시
+  if (sd && sd.type === 'gun') {
+    const ax = hx + hbw + 16 * k, ay = hy + ss / 2, mag = sl.mag ?? 0, res = countItem(sd.ammo);
+    ctx.fillStyle = 'rgba(10,10,20,0.65)'; roundRect(ctx, ax, hy, 150 * k, ss, 8 * k); ctx.fill();
+    text(String(mag), ax + 64 * k, ay + 12 * k, 34 * k, mag > 0 ? (mag <= sd.mag * 0.25 ? '#ffb04a' : '#fff') : '#ff6a5a', 'right', true);
+    text(`/ ${res}`, ax + 70 * k, ay + 12 * k, 17 * k, res > 0 ? '#bbc' : '#ff6a5a', 'left', true);
+    text(ITEMS[sd.ammo].ko, ax + 140 * k, hy + 16 * k, 11 * k, '#889', 'right');
+    if (p.reload) { ctx.fillStyle = '#ffd84a'; ctx.fillRect(ax + 8 * k, hy + ss - 8 * k, (150 * k - 16 * k) * p.reload.t / p.reload.dur, 4 * k); text('재장전 중', ax + 8 * k, hy + 16 * k, 11 * k, '#ffd84a'); }
+    else if (mag === 0) text(res > 0 ? (G.touch ? '재장전!' : 'R 재장전') : '탄약 없음', ax + 8 * k, hy + 16 * k, 11 * k, '#ff6a5a', 'left', true);
+  }
+  // 연속 처치
+  if (G.combo >= 2) {
+    const cs = (26 + 10 * (G.comboPop || 0)) * k, cx = W - pad - 20 * k, cy = H * 0.42;
+    ctx.globalAlpha = Math.min(1, G.comboT * 1.5);
+    text(`${G.combo} 연속 처치`, cx, cy, cs, G.combo >= 10 ? '#ff8a4a' : '#ffd84a', 'right', true);
+    text(`총 ${G.stats.kills}마리`, cx, cy + 24 * k, 13 * k, '#ccd', 'right', true);
+    ctx.globalAlpha = 1;
+  }
 
   // 소음 게이지
   if (!G.touch) {
@@ -372,7 +395,9 @@ function drawHUD(W, H, S, dpr, t, inp) {
   const mk = Math.max(k, 1);
   if (G.touch && G.mode === 'play') {
     const bx = W - 110 * mk, by = H - 150 * mk;
-    btn('use', '공격', bx, by, 54 * mk, 'rgba(224,80,63,0.35)');
+    const gunHeld = sd && sd.type === 'gun';
+    btn('use', gunHeld ? '사격' : '공격', bx, by, 54 * mk, 'rgba(224,80,63,0.35)');
+    if (gunHeld) btn('reload', '장전', bx + 20 * mk, by + 88 * mk, 26 * mk, undefined, !!p.reload);
     btn('interact', '손', bx - 108 * mk, by + 40 * mk, 36 * mk, 'rgba(90,176,255,0.3)');
     btn('run', '달리기', bx - 12 * mk, by - 96 * mk, 32 * mk, undefined, inp.runToggle);
     btn('crouch', '웅크림', bx - 92 * mk, by - 56 * mk, 32 * mk, undefined, p.crouch);
@@ -387,7 +412,28 @@ function drawHUD(W, H, S, dpr, t, inp) {
       ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.arc(j.ox + j.dx * 70 * mk, j.oy + j.dy * 70 * mk, 30 * mk, 0, 7); ctx.fill();
     } else { ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.beginPath(); ctx.arc(150 * mk, H - 150 * mk, 70 * mk, 0, 7); ctx.fill(); text('이동', 150 * mk, H - 145 * mk, 16 * mk, 'rgba(255,255,255,0.4)', 'center'); }
   }
+  // 조준점 (PC)
+  const cvs = ctx.canvas, wantCursor = !G.touch && G.mode === 'play' ? 'none' : 'default';
+  if (cvs.style.cursor !== wantCursor) cvs.style.cursor = wantCursor;
+  if (!G.touch && G.mode === 'play' && inp.target) {
+    const cx = (inp.target.x - G.cam.x) * S, cy = (inp.target.y - G.cam.y) * S;
+    const gun = sd && sd.type === 'gun', gap = (gun ? 6 + sd.spread * 60 * (p.moving ? 1.3 : 1) : 4) * k, len = 8 * k;
+    ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+    const cross = () => { ctx.beginPath(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(cx + dx * gap, cy + dy * gap); ctx.lineTo(cx + dx * (gap + len), cy + dy * (gap + len)); } ctx.stroke(); };
+    cross(); ctx.lineWidth = 1.5 * k; ctx.strokeStyle = p.reload ? '#ffd84a' : gun && (sl.mag ?? 0) === 0 ? '#ff6a5a' : '#ffffff'; cross();
+    ctx.fillStyle = ctx.strokeStyle; ctx.fillRect(cx - 1 * k, cy - 1 * k, 2 * k, 2 * k);
+  }
   HUD.k = k;
+}
+
+// 플레이어 손에 든 총
+function drawGun(c, e, d) {
+  const len = d.id === 'pistol' ? 6 : d.id === 'smg' ? 8 : 10, a = e.aim, ca = Math.cos(a), sa = Math.sin(a);
+  const hx = e.x + ca * 3, hy = e.y - 5 + sa * 2;
+  const kick = e.atkCd > d.rate * 0.5 ? 1.5 : 0;
+  c.lineCap = 'butt';
+  c.strokeStyle = '#16151c'; c.lineWidth = 3.2; c.beginPath(); c.moveTo(hx, hy); c.lineTo(hx + ca * (len - kick), hy + sa * (len - kick)); c.stroke();
+  c.strokeStyle = d.id === 'rifle' ? '#55623e' : d.id === 'shotgun' ? '#8a5a30' : '#5a5a64'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(hx, hy); c.lineTo(hx + ca * (len - kick), hy + sa * (len - kick)); c.stroke();
 }
 
 function wrapHud(s, x, y, maxW, size, lh) {

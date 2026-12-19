@@ -12,7 +12,7 @@ export function makePlayer(x, y) {
     hp: 100, maxHp: 100, food: 85, water: 85, fatigue: 10, infection: 0,
     inv: [], sel: 0, atkCd: 0, invuln: 0, flash: 0, kvx: 0, kvy: 0, stepT: 0,
     run: false, crouch: false, light: false, lightAuto: true, grabbed: 0,
-    action: null, sleeping: false, dead: false,
+    action: null, sleeping: false, dead: false, reload: null,
   };
 }
 
@@ -56,7 +56,7 @@ export function updatePlayer(dt, inp) {
   p.moving = ml > 0.15;
   p.crouch = inp.crouch;
   p.run = inp.run && !p.crouch && p.fatigue < 92 && p.moving;
-  let sp = p.crouch ? 26 : p.run ? 84 : 52;
+  let sp = p.crouch ? 30 : p.run ? 92 : 62;
   if (p.fatigue > 80) sp *= 0.8;
   if (p.grabbed > 0) sp *= 0.45;
   if (p.food <= 0 || p.water <= 0) sp *= 0.85;
@@ -89,6 +89,12 @@ export function updatePlayer(dt, inp) {
   if (p.infection >= 100) p.hp -= 0.8 * dt;
   if (p.food > 40 && p.water > 40 && p.infection < 50 && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + 0.25 * dt);
 
+  // 재장전
+  if (p.reload) {
+    const r = p.reload;
+    if (p.inv[p.sel] !== r.slot) p.reload = null;
+    else if ((r.t += dt) >= r.dur) finishReload(p);
+  }
   // 진행 중인 행동 (뒤지기·수리)
   if (p.action) updateAction(p, dt);
 }
@@ -133,28 +139,69 @@ function melee(slot) {
   if (hits && slot) { slot.dur -= 1; if (slot.dur <= 0) { toast(`${josa(ITEMS[slot.id].ko, '이', '가')} 부서졌어요!`, '#ffb0a0', 2.5); sfx.break(); p.inv[p.sel] = null; } }
 }
 
+export function startReload() {
+  const p = G.player, slot = p.inv[p.sel], def = slot && ITEMS[slot.id];
+  if (!def || def.type !== 'gun' || p.reload) return false;
+  if ((slot.mag ?? 0) >= def.mag) return false;
+  if (countItem(def.ammo) <= 0) { toast(`${josa(ITEMS[def.ammo].ko, '이', '가')} 없어요! 상자를 뒤지거나 좀비가 떨어뜨린 걸 주워요`, '#ffb0a0', 1.6); sfx.empty(); return false; }
+  p.reload = { slot, t: 0, dur: def.reload * (1 - 0.04 * G.skills.shoot.lv) };
+  sfx.reload();
+  return true;
+}
+function finishReload(p) {
+  const slot = p.reload.slot, def = ITEMS[slot.id];
+  const take = Math.min(def.mag - (slot.mag ?? 0), countItem(def.ammo));
+  removeItem(def.ammo, take); slot.mag = (slot.mag ?? 0) + take;
+  p.reload = null; sfx.cock();
+}
+
 function shoot(slot, def) {
   const p = G.player;
-  if (countItem(def.ammo) <= 0) { toast(`${josa(ITEMS[def.ammo].ko, '이', '가')} 없어요`, '#ffb0a0', 1.2); p.atkCd = 0.3; return; }
-  removeItem(def.ammo, 1);
+  if (p.reload) return;
+  slot.mag ??= 0;
+  if (slot.mag <= 0) { if (!startReload()) p.atkCd = 0.3; return; }
+  slot.mag--;
   p.atkCd = def.rate;
-  (def.pellets ? sfx.shotgun : sfx.gun)();
-  makeNoise(p.x, p.y, def.noise, 'gun'); G.shake = Math.max(G.shake, def.pellets ? 5 : 3);
-  G.effects.push({ kind: 'flash', x: p.x + Math.cos(p.aim) * 8, y: p.y + Math.sin(p.aim) * 8, r: 10, t: 0.06 });
+  (def.pellets ? sfx.shotgun : def.rate < 0.1 ? sfx.smg : sfx.gun)();
+  makeNoise(p.x, p.y, def.noise, 'gun');
+  G.shake = Math.max(G.shake, def.pellets ? 6 : def.rate < 0.1 ? 2.2 : 3);
+  const ca = Math.cos(p.aim), sa = Math.sin(p.aim);
+  G.kick = { x: -ca * (def.pellets ? 5 : 2.5), y: -sa * (def.pellets ? 5 : 2.5) };
+  p.kvx -= ca * (def.pellets ? 60 : 14); p.kvy -= sa * (def.pellets ? 60 : 14);
+  G.effects.push({ kind: 'flash', x: p.x + ca * 9, y: p.y - 3 + sa * 9, r: def.pellets ? 14 : 9, t: 0.06 });
+  G.effects.push({ kind: 'shell', x: p.x, y: p.y - 3, vx: -sa * rand(30, 60) - ca * 10, vy: ca * rand(30, 60) - 40, t: 0.5, col: def.pellets ? '#c84a3a' : '#e0b84a' });
   G.muzzle = 0.08;
-  const n = def.pellets || 1, spread = def.spread * (1 - 0.06 * G.skills.shoot.lv);
+  const n = def.pellets || 1, spread = def.spread * (1 - 0.06 * G.skills.shoot.lv) * (p.moving ? 1.3 : 1);
   for (let k = 0; k < n; k++) {
-    const a = p.aim + rand(-spread, spread);
-    const step = 4; let ex = p.x, ey = p.y, hit = null;
-    for (let s = 0; s < def.range; s += step) {
-      ex = p.x + Math.cos(a) * s; ey = p.y + Math.sin(a) * s;
-      if (G.world.solidAt(ex, ey) && G.world.opaque[G.world.idx(Math.floor(ex / TILE), Math.floor(ey / TILE))]) break;
-      hit = G.zombies.find(z => z.state !== 'dead' && Math.hypot(z.x - ex, z.y - ey) < z.r + 2);
-      if (hit) break;
+    const a = p.aim + rand(-spread, spread), dx = Math.cos(a), dy = Math.sin(a);
+    const step = 3, hitSet = new Set(); let ex = p.x, ey = p.y, left = def.pierce || 1, wall = false;
+    for (let s = 6; s < def.range; s += step) {
+      ex = p.x + dx * s; ey = p.y - 3 + dy * s;
+      if (G.world.solidAt(ex, ey) && G.world.opaque[G.world.idx(Math.floor(ex / TILE), Math.floor(ey / TILE))]) { wall = true; break; }
+      const z = G.zombies.find(z => z.state !== 'dead' && !hitSet.has(z) && Math.hypot(z.x - ex, z.y - 4 - ey) < z.r + 4);
+      if (!z) continue;
+      hitSet.add(z);
+      const crit = Math.random() < 0.12 + 0.01 * G.skills.shoot.lv;
+      let dmg = def.dmg * (1 + 0.04 * G.skills.shoot.lv) * rand(0.9, 1.1) * (crit ? 2 : 1);
+      if (z.def.armor && Math.abs(angDiff(z.face, Math.atan2(p.y - z.y, p.x - z.x))) < 1.2) dmg *= 0.5;
+      const kb = def.pellets ? 70 : 110;
+      damageZombie(z, dmg, dx * kb, dy * kb, 'gun');
+      if (crit) G.effects.push({ kind: 'num', x: z.x, y: z.y - 22, text: '치명타!', t: 0.7, col: '#ffd84a' });
+      blood(z, dx, dy);
+      gainXp('shoot', 1);
+      if (--left <= 0) break;
     }
-    G.projectiles.push({ kind: 'tracer', x: p.x, y: p.y, ex, ey, t: 0 });
-    if (hit) { damageZombie(hit, def.dmg * (1 + 0.04 * G.skills.shoot.lv), Math.cos(a) * 90, Math.sin(a) * 90, 'gun'); burst(hit.x, hit.y, '#8a9a6a', 3, 40); gainXp('shoot', 2); }
+    G.projectiles.push({ kind: 'tracer', x: p.x + dx * 8, y: p.y - 3 + dy * 8, ex, ey, t: 0 });
+    if (wall) for (let q = 0; q < 3; q++) G.effects.push({ kind: 'part', x: ex - dx * 2, y: ey - dy * 2, vx: -dx * rand(20, 70) + rand(-30, 30), vy: -dy * rand(20, 70) + rand(-30, 30), t: rand(0.1, 0.25), col: '#ffe9a0' });
   }
+  if (slot.mag <= 0 && countItem(def.ammo) > 0) startReload();
+}
+
+function blood(z, dx, dy) {
+  const col = z.def.fog ? '#c4d6de' : z.def.gas ? '#9ab83a' : '#7a2a24';
+  for (let q = 0; q < 5; q++) G.effects.push({ kind: 'part', x: z.x, y: z.y - 4, vx: dx * rand(40, 120) + rand(-40, 40), vy: dy * rand(40, 120) + rand(-40, 40), t: rand(0.2, 0.5), col });
+  G.splats.push({ x: z.x + dx * rand(4, 12), y: z.y + dy * rand(4, 12), r: rand(1.5, 3.5), col, t: 25 });
+  if (G.splats.length > 220) G.splats.shift();
 }
 
 export function consume(i) {

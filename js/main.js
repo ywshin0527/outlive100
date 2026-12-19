@@ -4,7 +4,7 @@ import { initRender, render, HUD, drawFullMap, resetMini } from './render.js';
 import { initInput, pollInput, wasPressed, anyKey, clearPressed, endFrame, inp } from './input.js';
 import { initUI, show, close, panelOpen, currentPanel, openInteract, finishTutorial } from './ui.js';
 import { update, rescue, useRadio, stopSleep, hasSave } from './systems.js';
-import { useSelected, findInteract, startSearch, startRepair } from './player.js';
+import { useSelected, findInteract, startSearch, startRepair, startReload } from './player.js';
 import { initAudio, setAmbient } from './audio.js';
 
 const cv = document.getElementById('game');
@@ -41,7 +41,7 @@ function doInteract() {
 
 function autoAim() {
   const p = G.player;
-  let best = null, bd = 130;
+  let best = null, bd = 175;
   for (const z of G.zombies) { if (z.state === 'dead' || z.alpha < 0.4) continue; const d = dist(z, p); if (d < bd && G.world.los(p.x, p.y, z.x, z.y)) { bd = d; best = z; } }
   if (best) return { x: best.x, y: best.y };
   return { x: p.x + Math.cos(p.aim) * 60, y: p.y + Math.sin(p.aim) * 60 };
@@ -63,6 +63,7 @@ function loop(now) {
       if (wasPressed('f') || wasPressed('btn_light')) { p.light = !p.light; p.lightAuto = false; }
       for (let k = 1; k <= 6; k++) if (wasPressed(String(k))) p.sel = k - 1;
       if (wasPressed('e') || wasPressed('btn_interact')) doInteract();
+      if (wasPressed('r') || wasPressed('btn_reload')) startReload();
       const tap = wasPressed('mouse0');
       if (G.mode === 'play' && (i.useHeld || tap)) { const tg = G.touch ? autoAim() : i.target; if (tg) useSelected(tg.x, tg.y); }
     }

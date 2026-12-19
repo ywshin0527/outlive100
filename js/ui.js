@@ -182,12 +182,12 @@ const HELP = {
     <li>50일째 밤에는 중간 보스, 100일째 밤에는 최종 보스가 와요.</li>
     <li><b>91일부터 은신처 무전기로 구조 신호</b>를 보내야 100일째 밤 뒤에 헬기가 와요. 무전기 부품은 군기지에 있어요.</li></ul>`,
   keys: () => `<div class="cols"><div><h3>PC</h3><ul>
-    <li><b>WASD</b> 이동 · <b>마우스</b> 조준</li><li><b>클릭 / 스페이스</b> 공격·사용</li><li><b>1~6, 휠</b> 손에 든 물건 바꾸기</li>
+    <li><b>WASD</b> 이동 · <b>마우스</b> 조준</li><li><b>클릭 / 스페이스</b> 공격·사용 (누르고 있으면 연사)</li><li><b>R</b> 재장전</li><li><b>1~6, 휠</b> 손에 든 물건 바꾸기</li>
     <li><b>E</b> 뒤지기·상호작용·수리</li><li><b>Shift</b> 달리기 (시끄러움) · <b>C</b> 웅크리기 (조용함)</li><li><b>F</b> 손전등 · <b>Tab/I</b> 가방 · <b>M</b> 지도 · <b>J</b> 일지 · <b>Esc</b> 메뉴</li></ul></div>
-    <div><h3>모바일</h3><ul><li>왼쪽 아무 곳을 끌어서 <b>이동</b></li><li><b>공격</b>: 가까운 좀비를 자동으로 조준해요</li><li><b>손</b>: 뒤지기·상호작용</li><li><b>달리기·웅크림</b>: 눌러서 켜고 끄기</li><li>아래 칸을 눌러 손에 든 물건 바꾸기</li></ul></div></div>`,
+    <div><h3>모바일</h3><ul><li>왼쪽 아무 곳을 끌어서 <b>이동</b></li><li><b>사격</b>: 가까운 좀비를 자동으로 조준해요 · <b>장전</b>: 재장전</li><li><b>손</b>: 뒤지기·상호작용</li><li><b>달리기·웅크림</b>: 눌러서 켜고 끄기</li><li>아래 칸을 눌러 손에 든 물건 바꾸기</li></ul></div></div>`,
   survive: () => `<h3>생존 수치</h3><ul><li><b>배고픔·목마름</b>이 0이 되면 체력이 줄어요. 가방에서 먹고 마셔요.</li><li><b>피로</b>가 높으면 느려져요. 은신처 침대에서 자요. 커피로 잠깐 버틸 수 있어요.</li><li><b>감염</b>은 좀비에게 맞거나 독가스를 마시면 올라요. 100이 되면 체력이 계속 줄어요. 항생제로 낮춰요.</li></ul>
     <h3>좀비를 피하는 법</h3><ul><li>좀비는 <b>앞쪽만</b> 봐요. 뒤로 몰래 다가가 공격하면 <b>기습</b>으로 큰 피해!</li><li>좀비는 <b>소리</b>를 따라와요. 달리기·총소리는 크고, 웅크려 걸으면 조용해요.</li><li>빈 병을 던지면 깨지는 소리로 좀비를 다른 곳으로 유인할 수 있어요.</li><li>머리 위 <b>?</b>는 의심, <b>!</b>는 발견했다는 뜻이에요. 벽 뒤로 숨어 따돌리세요.</li><li>밤에는 시야가 좁아지지만 손전등을 켜면 좀비 눈에 더 잘 띄어요.</li></ul>
-    <h3>무기</h3><ul><li>근접 무기는 쓸수록 닳아서 부서져요. 아래 막대가 내구도예요.</li><li>총은 강하지만 소리가 커서 주변 좀비를 모두 불러요.</li></ul>`,
+    <h3>무기</h3><ul><li>근접 무기는 쓸수록 닳아서 부서져요. 아래 막대가 내구도예요.</li><li>총은 탄창을 다 쓰면 재장전해요(R). 탄약은 상자와 쓰러진 좀비에게서 자주 나와요.</li><li>총소리는 커서 주변 좀비를 불러요. 몰려오는 무리를 한꺼번에 쓸어버리세요!</li><li>작업대에서 고철 1개로 권총탄 15발을 만들 수 있어요.</li></ul>`,
   zombies: () => `<div class="dex">${Object.entries(ZOMBIES).map(([k, z]) => { const seen = G.seen && G.seen.has(k); return `<div class="dexcard ${seen ? '' : 'unseen'}"><img src="${sprURL(k, 4)}"><b>${seen ? ZNAME[k] : '???'}</b><small>${seen ? z.weak : `${z.from < 99 ? z.from + '장부터 등장' : '보스'}`}</small></div>`; }).join('')}</div>`,
   craft: () => `<div class="list">${RECIPES.map(r => `<div class="row"><img class="big" src="${iconURL(r.out)}"><div class="info"><b>${ITEMS[r.out].ko}${r.n > 1 ? ' ×' + r.n : ''}</b> <small>작업대 ${r.lv}레벨</small><div>${Object.entries(r.need).map(([id, n]) => `<span class="need"><img src="${iconURL(id, 2)}">${ITEMS[id].ko} ${n}</span>`).join('')}</div></div></div>`).join('')}</div>`,
   shelter: () => `<ul><li><b>바리케이드</b>: 문과 창문을 막아요. 밤에 좀비가 부숴요. E로 나무판자를 써서 수리해요.</li>${Object.values(UPGRADES).map(u => `<li><b>${u.ko}</b>: ${u.desc.filter(Boolean).join(' → ')}</li>`).join('')}<li><b>동료</b>: 구조 요청을 받으면 지도에 파란 점이 떠요. 구출해서 은신처로 데려오면 농부·경비·제작자 역할을 맡길 수 있어요.</li><li><b>떠돌이 상인</b>과 <b>보급품</b>은 아침에 무작위로 찾아와요.</li></ul>`,

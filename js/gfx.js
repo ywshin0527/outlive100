@@ -199,6 +199,7 @@ ic('spear', g => { for (let k = 0; k < 9; k++) g.set(1 + k, 10 - k, '#a77d52'); 
 ic('pistol', g => { g.box(2, 3, 8, 3, '#3a3a40'); g.box(3, 5, 3, 5, '#2a2a30'); g.set(9, 3, '#6a6a70'); });
 ic('shotgun', g => { g.box(1, 4, 10, 2, '#3a3a40'); g.box(1, 6, 4, 3, '#8a5a30'); });
 ic('rifle', g => { g.box(1, 4, 10, 2, '#3f4a2a'); g.box(1, 6, 3, 3, '#55623e'); g.rect(6, 6, 2, 3, '#2a2a30'); });
+ic('smg', g => { g.box(1, 4, 9, 2, '#2e2e36'); g.box(5, 6, 2, 4, '#1f1f26'); g.box(2, 6, 2, 2, '#4a4a54'); g.set(10, 4, '#6a6a70'); });
 ic('ammo9', g => { for (const x of [2, 5, 8]) { g.box(x, 4, 2, 6, '#d4b14a'); g.set(x, 3, '#c87a3a'); } });
 ic('shells', g => { for (const x of [2, 6]) { g.box(x, 3, 3, 7, '#c8423a'); g.rect(x, 8, 3, 2, '#d4b14a'); } });
 ic('ammo556', g => { for (const x of [2, 5, 8]) { g.box(x, 2, 2, 8, '#d4b14a'); g.set(x, 1, '#9a7a3a'); } });
