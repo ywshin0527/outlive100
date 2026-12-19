@@ -1,9 +1,12 @@
-// Cloudflare Workers 정적 사이트 배포 설정 (빌드 없음, 저장소 루트를 그대로 서빙)
+// Cloudflare Workers 정적 사이트 배포 설정.
+// 배포 때 게임에 필요한 파일만 dist/ 로 모아서 올린다.
 {
   "name": "outlive100",
   "compatibility_date": "2026-12-01",
+  "build": {
+    "command": "rm -rf dist && mkdir -p dist/art && cp -r index.html js dist/ && cp -r art/ingame art/scene.png art/title_bg.png art/outlive100_intro.mp4 dist/art/"
+  },
   "assets": {
-    "directory": "./",
-    "not_found_handling": "single-page-application"
+    "directory": "./dist"
   }
 }
