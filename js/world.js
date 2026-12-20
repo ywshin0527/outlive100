@@ -5,7 +5,7 @@ import { rng, shade } from './art.js';
 export const T = { GRASS: 0, ROAD: 1, WALK: 2, PLAZA: 3, WALL: 4, LOT: 5, RUBBLE: 6, DIRT: 7, NEST: 8 };
 const SOLID = [0, 0, 0, 0, 1, 0, 1, 0, 0];
 export const CENTER = 62 * TILE; // 탐조등 위치 (픽셀)
-export const NESTS = [[1, 1], [8, 1], [1, 8], [8, 8]];
+export const NESTS = [];
 const hash = (x, y, s = 0) => { let h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 export function blockRect(bx, by) { return { x: bx * 12 + 4, y: by * 12 + 4, w: 8, h: 8 }; }
@@ -74,8 +74,6 @@ export class World {
     for (const [x, y] of [[53, 53], [69, 53], [53, 69], [69, 69]]) this.props.push({ type: 'tent', tx: x, ty: y, w: 2, h: 2, solid: 1 });
     // 은신처 시설: 발전기(탐조등) 2x2, 작업대 2x1
     this.props.push({ type: 'gen', tx: 61, ty: 61, w: 2, h: 2, solid: 1 });
-    this.props.push({ type: 'bench', tx: 58, ty: 64, w: 2, h: 1, solid: 1 });
-    this.props.push({ type: 'pot', tx: 65, ty: 64, w: 1, h: 1, solid: 1 });
     this.rebuildSolid();
   }
   rebuildSolid(structs = []) {

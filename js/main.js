@@ -3,7 +3,7 @@ import { G, update, switchWeapon } from './game.js';
 import { WEAPON_ORDER } from './data.js';
 import { render, resize, view } from './render.js';
 import { initInput, readInput } from './input.js';
-import { showTitle, showPause, showPanel, closePanel, showDawn, showDead, showEnding, uiOpen, hide } from './ui.js';
+import { showTitle, showPause, showPerk, showDawn, showDead, showEnding, uiOpen, hide } from './ui.js';
 import { initAudio } from './audio.js';
 
 const canvas = document.getElementById('game');
@@ -22,9 +22,9 @@ function loop(now) {
       if (inp.swap) switchWeapon(inp.swap);
       if (inp.wsel) switchWeapon(WEAPON_ORDER[inp.wsel - 1]);
       update(dt, inp);
-      if (G.mode === 'panel') showPanel();
+      if (G.mode === 'play' && G.levelUps > 0 && G.p && !G.p.dead) { G.levelUps--; showPerk(); }
     }
-  } else if (G.mode === 'panel' && inp.pause && !inp.blur) closePanel();
+  }
   else if (G.mode === 'pause' && inp.pause && !inp.blur) { hide(); G.mode = 'play'; }
   else if (G.mode === 'dawn' && !uiOpen()) showDawn();
   else if (G.mode === 'dead' && !uiOpen()) showDead();

@@ -2,13 +2,13 @@
 export const IN = { keys: {}, press: {}, mouse: false, sx: 0, sy: 0, wheel: 0, joyX: 0, joyY: 0, joyId: null, btnHeld: {}, btnPress: {}, touchMode: false };
 export function isTouch() { return IN.touchMode; }
 
-const KEYMAP = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', Space: 'dash', ShiftLeft: 'dash', KeyE: 'use', KeyF: 'torch', KeyQ: 'eat', KeyH: 'med', KeyR: 'reload', KeyB: 'place', KeyV: 'cycle', Escape: 'pause', KeyP: 'pause' };
+const KEYMAP = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', Space: 'dash', ShiftLeft: 'dash', ShiftRight: 'dash', KeyQ: 'nade', KeyG: 'nade', KeyR: 'reload', Escape: 'pause', KeyP: 'pause' };
 
 let joyAnchor = null;
 export function initInput(canvas, onAny) {
   addEventListener('keydown', e => {
     onAny?.(); IN.touchMode = false;
-    if (/^Digit[1-6]$/.test(e.code)) IN.press['w' + e.code.slice(5)] = true;
+    if (/^Digit[1-8]$/.test(e.code) && !document.getElementById('ui')?.classList.contains('show')) IN.press['w' + e.code.slice(5)] = true;
     const k = KEYMAP[e.code]; if (!k) return;
     if (!IN.keys[k]) IN.press[k] = true;
     IN.keys[k] = true;
@@ -16,7 +16,7 @@ export function initInput(canvas, onAny) {
   });
   addEventListener('keyup', e => { const k = KEYMAP[e.code]; if (k) IN.keys[k] = false; });
   addEventListener('blur', () => { IN.keys = {}; IN.mouse = false; IN.press.blur = true; });
-  canvas.addEventListener('mousedown', e => { onAny?.(); IN.touchMode = false; if (e.button === 0) IN.mouse = true; if (e.button === 2) IN.press.place = true; });
+  canvas.addEventListener('mousedown', e => { onAny?.(); IN.touchMode = false; if (e.button === 0) IN.mouse = true; if (e.button === 2) IN.press.nade = true; });
   addEventListener('mouseup', e => { if (e.button === 0) IN.mouse = false; });
   addEventListener('mousemove', e => { IN.sx = e.clientX; IN.sy = e.clientY; });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -36,7 +36,7 @@ export function initInput(canvas, onAny) {
       } else {
         const id = tmap.get(t.identifier); tmap.delete(t.identifier);
         if (id === 'joy') { IN.joyId = null; IN.joyX = 0; IN.joyY = 0; joyAnchor = null; }
-        else if (id) { IN.btnHeld[id] = false; if (id === 'eat' && performance.now() - (IN.btnT?.eat || 0) > 450) IN.btnPress.med = true; else if (id === 'eat') IN.btnPress.eatUp = true; }
+        else if (id) IN.btnHeld[id] = false;
       }
     }
   };
@@ -49,13 +49,10 @@ export function touchLayout() {
   return {
     joy: { x: joyAnchor?.x ?? 100 * u, y: joyAnchor?.y ?? H - 100 * u, r: 56 * u },
     btns: [
-      { id: 'fire', label: '공격', x: fx, y: fy, r: r * 1.35 },
-      { id: 'use', label: 'E', x: fx - 96 * u, y: fy + 14 * u, r },
-      { id: 'dash', label: '구르기', x: fx - 62 * u, y: fy - 76 * u, r: r * 0.85 },
-      { id: 'torch', label: '손전등', x: fx + 8 * u, y: fy - 100 * u, r: r * 0.8 },
-      { id: 'eat', label: '먹기', x: fx - 160 * u, y: fy - 30 * u, r: r * 0.75 },
-      { id: 'place', label: '설치', x: fx - 128 * u, y: fy - 98 * u, r: r * 0.75 },
-      { id: 'swap', label: '무기', x: W - 40 * u, y: H * 0.5 - 30 * u, r: r * 0.7 },
+      { id: 'fire', label: '공격', x: fx, y: fy, r: r * 1.4 },
+      { id: 'dash', label: '구르기', x: fx - 100 * u, y: fy + 12 * u, r },
+      { id: 'nade', label: '수류탄', x: fx - 66 * u, y: fy - 82 * u, r: r * 0.85 },
+      { id: 'swap', label: '무기', x: fx + 10 * u, y: fy - 104 * u, r: r * 0.8 },
       { id: 'pause', label: 'II', x: W - 34 * u, y: 30 * u, r: r * 0.55 },
     ],
   };
@@ -65,12 +62,11 @@ export function readInput(G, view) {
   const k = IN.keys, pr = IN.press, bp = IN.btnPress, p = G.p;
   const inp = {
     mx: (k.right ? 1 : 0) - (k.left ? 1 : 0), my: (k.down ? 1 : 0) - (k.up ? 1 : 0),
-    dash: !!(pr.dash || bp.dash), use: !!(pr.use || bp.use), torch: !!(pr.torch || bp.torch), eat: !!(pr.eat || bp.eatUp), med: !!(pr.med || bp.med),
-    reload: !!pr.reload, place: !!(pr.place || bp.place), cycle: !!pr.cycle, fire: IN.mouse || !!IN.btnHeld.fire,
+    dash: !!(pr.dash || bp.dash), nade: !!(pr.nade || bp.nade), reload: !!pr.reload, fire: IN.mouse || !!IN.btnHeld.fire,
     pause: !!(pr.pause || bp.pause || pr.blur), blur: !!pr.blur, swap: bp.swap ? 1 : 0, wsel: null, aim: p ? p.aim : 0, px: 0, py: 0,
   };
   if (IN.wheel) { inp.swap = IN.wheel > 0 ? 1 : -1; IN.wheel = 0; }
-  for (let i = 1; i <= 6; i++) if (pr['w' + i]) inp.wsel = i;
+  for (let i = 1; i <= 8; i++) if (pr['w' + i]) inp.wsel = i;
   if (IN.touchMode) {
     if (Math.hypot(IN.joyX, IN.joyY) > 0.2) { inp.mx = IN.joyX; inp.my = IN.joyY; }
     let best = null, bd = 150;
