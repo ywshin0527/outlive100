@@ -17,7 +17,7 @@ export function showTitle() {
   G.mode = 'title';
   const m = loadMeta();
   show('title', `<div class="title-screen">
-    <div><div class="logo-main">OUTLIVE <span>100</span></div><div class="logo-sub">탐조등을 지켜라 · 100번의 밤을 싸워서 버텨라</div></div>
+    <div><img class="logo-img" src="art/logo.png" alt="OUTLIVE 100"><div class="logo-sub">탐조등을 지켜라 · 100번의 밤을 싸워서 버텨라</div></div>
     <div class="menu">
       ${hasSave() ? '<button class="primary" data-a="cont">이어하기</button>' : ''}
       <button class="${hasSave() ? '' : 'primary'}" data-a="new">새 게임</button>
