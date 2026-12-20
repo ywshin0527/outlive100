@@ -50,7 +50,7 @@ function crosshair(W, H, u, w) {
 }
 function scope(W, H) {
   const cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.46;
-  ctx.fillStyle = '#000'; ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.arc(cx, cy, R, 0, 7, true); ctx.fill();
+  ctx.fillStyle = '#000'; ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.moveTo(cx + R, cy); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.closePath(); ctx.fill('evenodd'); // 검은 대각선 띠 버그 수정
   const g = ctx.createRadialGradient(cx, cy, R * 0.85, cx, cy, R); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.85)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
   ctx.strokeStyle = '#0a0a0a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.stroke();
   ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(cx - R, cy); ctx.lineTo(cx - R * 0.35, cy); ctx.moveTo(cx + R * 0.35, cy); ctx.lineTo(cx + R, cy); ctx.moveTo(cx, cy + R * 0.35); ctx.lineTo(cx, cy + R); ctx.stroke();

@@ -1,6 +1,7 @@
 // OUTLIVE 100 — 1인칭으로 손에 든 총 (따로 그린 뒤 세상 위에 겹침: 벽에 파묻히지 않아요)
 // 총 모양: 권총(검은 슬라이드·폴리머 몸통), AK 소총(나무 손잡이·휜 탄창), 펌프 산탄총(구멍 난 열 덮개·나무 펌프),
 //          저격소총(나무 개머리판·조준경), 레이저 건(은색 원통·톱니 고리·원뿔 총구). 금속은 반짝이고 나무·플라스틱은 무광
+import { isTouch } from './input.js';
 import * as THREE from '../lib/three/three.webgpu.js';
 import { VB } from './vox.js';
 import { G, curW, job } from './game.js';
@@ -229,7 +230,7 @@ export function updateVM(night) {
   if (p.dead || (w.zoom && ads > 0.82)) { R.visible = false; return false; }
   R.visible = true;
   // 기본 자리: 허리 ↔ 조준
-  let x = lerp(S.hip[0] * 0.85, 0, ads), y = lerp(S.hip[1] * 0.8, -S.sightY * SC, ads), z = lerp(S.hip[2] * 0.85, S.ads * 0.8, ads);
+  let x = lerp(S.hip[0] * 0.98, 0, ads), y = lerp(S.hip[1] * 0.9, -S.sightY * SC, ads), z = lerp(S.hip[2] * (isTouch() ? 1.32 : 1.12), S.ads * 0.8, ads); // 터치 화면에선 버튼에 덜 가리게 조금 더 멀리
   let rx = 0, ry = lerp(0.04, 0, ads), rz = 0;
   // 걸음 흔들림·숨쉬기·고개 돌릴 때 따라오기
   const bobK = (p.moveK || 0) * (1 - ads * 0.85), t = G.t;

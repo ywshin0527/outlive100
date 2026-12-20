@@ -1,5 +1,5 @@
 // OUTLIVE 100 — 입력 (1인칭: 마우스 잠금으로 둘러보기, 모바일은 오른쪽 화면 끌기)
-export const IN = { keys: {}, press: {}, mouse: false, rmouse: false, lookX: 0, lookY: 0, wheel: 0, joyX: 0, joyY: 0, joyId: null, btnHeld: {}, btnPress: {}, touchMode: false, adsToggle: false };
+export const IN = { keys: {}, press: {}, mouse: false, rmouse: false, lookX: 0, lookY: 0, wheel: 0, joyX: 0, joyY: 0, joyId: null, btnHeld: {}, btnPress: {}, touchMode: typeof matchMedia === 'function' && matchMedia('(any-pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches, adsToggle: false };
 export function isTouch() { return IN.touchMode; }
 
 const KEYMAP = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', Space: 'dash', ShiftLeft: 'dash', ShiftRight: 'dash', KeyQ: 'nade', KeyG: 'nade', KeyR: 'reload', Escape: 'pause', KeyP: 'pause', KeyB: 'build', KeyE: 'bench', KeyN: 'night', KeyX: 'remove', KeyH: 'skill', KeyF: 'skill' };
@@ -16,23 +16,29 @@ export function lockPointer() {
 }
 export function unlockPointer() { if (locked()) document.exitPointerLock(); }
 
-let joyAnchor = null;
+let joyAnchor = null, lastTouch = -1e9;
 const looks = new Map(); // 터치 id → 마지막 위치 (둘러보기)
 export function initInput(canvas, onAny) {
   cv = canvas;
   addEventListener('keydown', e => {
-    onAny?.(); IN.touchMode = false;
+    onAny?.(); if (KEYMAP[e.code] || /^Digit/.test(e.code)) IN.touchMode = false;
     if (/^Digit[1-8]$/.test(e.code) && !document.getElementById('ui')?.classList.contains('show')) IN.press['w' + e.code.slice(5)] = true;
     const k = KEYMAP[e.code]; if (!k) return;
     if (!IN.keys[k]) IN.press[k] = true;
     IN.keys[k] = true;
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   });
-  addEventListener('touchstart', () => { IN.touchMode = true; }, { capture: true, passive: true });
+  // 터치·S펜이면 터치 모드, 진짜 마우스면 PC 모드 (태블릿에서 펜·마우스 흉내 이벤트로 PC 모드가 되던 문제)
+  addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') { if (performance.now() - lastTouch > 900) IN.touchMode = false; }
+    else { IN.touchMode = true; lastTouch = performance.now(); }
+  }, { capture: true, passive: true });
+  addEventListener('touchstart', () => { IN.touchMode = true; lastTouch = performance.now(); }, { capture: true, passive: true });
   addEventListener('keyup', e => { const k = KEYMAP[e.code]; if (k) IN.keys[k] = false; });
   addEventListener('blur', () => { IN.keys = {}; IN.mouse = false; IN.rmouse = false; IN.press.blur = true; });
   canvas.addEventListener('mousedown', e => {
-    onAny?.(); IN.touchMode = false;
+    if (IN.touchMode || performance.now() - lastTouch < 900) return; // 터치가 흉내 낸 마우스는 무시
+    onAny?.();
     if (!locked()) { IN.press.lockClick = true; return; } // 첫 클릭은 마우스 잠금만
     if (e.button === 0) { IN.mouse = true; IN.press.click = true; }
     if (e.button === 2) { IN.rmouse = true; IN.press.rclick = true; }
@@ -44,9 +50,12 @@ export function initInput(canvas, onAny) {
   addEventListener('wheel', e => { if (locked()) { IN.wheel += Math.sign(e.deltaY); e.preventDefault(); } }, { passive: false });
   const tmap = new Map();
   const handle = (e, type) => {
-    e.preventDefault(); onAny?.(); IN.touchMode = true;
+    if (e.pointerType === 'mouse') return;
+    e.preventDefault(); onAny?.(); IN.touchMode = true; lastTouch = performance.now();
+    if (type === 'start') try { canvas.setPointerCapture(e.pointerId); } catch {}
     const Lo = touchLayout();
-    for (const t of e.changedTouches) {
+    for (const t of [{ identifier: e.pointerId, clientX: e.clientX, clientY: e.clientY }]) {
+      if (type !== 'start' && !tmap.has(t.identifier)) continue;
       const x = t.clientX, y = t.clientY;
       if (type === 'start') {
         const bt = Lo.btns.find(b => !b.hidden && Math.hypot(b.x - x, b.y - y) < b.r * 1.15);
@@ -69,7 +78,8 @@ export function initInput(canvas, onAny) {
       }
     }
   };
-  for (const [ev, ty] of [['touchstart', 'start'], ['touchmove', 'move'], ['touchend', 'end'], ['touchcancel', 'end']]) canvas.addEventListener(ev, e => handle(e, ty), { passive: false });
+  for (const [ev, ty] of [['pointerdown', 'start'], ['pointermove', 'move'], ['pointerup', 'end'], ['pointercancel', 'end']]) canvas.addEventListener(ev, e => handle(e, ty), { passive: false });
+  canvas.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
 }
 
 export function touchLayout() {
