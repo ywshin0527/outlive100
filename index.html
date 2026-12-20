@@ -7,17 +7,40 @@
 <link rel="icon" type="image/png" href="art/favicon.png">
 <link rel="apple-touch-icon" href="art/icon.png">
 <title>OUTLIVE 100</title>
-<meta name="claude:search" content="OUTLIVE 100 is a top-down 2D pixel-art zombie action shooter. Every night hordes swarm a floodlight in the city plaza: shoot, swing and roll through them, earn coins and XP from kills, pick level-up perks, assemble custom guns from bodies, barrels, ammo types and attachments at the dawn workbench using materials dropped by zombies, discover hidden legendary combos, fight a boss every 10th night, and survive 100 nights. Easy/normal/hard, checkpoints every 10 nights, keyboard+mouse and touch controls.">
+<meta name="claude:search" content="OUTLIVE 100 is a 3D blocky zombie survival action game built with the Three.js WebGPU renderer (WebGL2 fallback). By day you build a base around a floodlight in the city plaza (barricades, spike traps, auto turrets, lamp towers, mines), rescue survivors (medic, engineer, gunner, scout) from the city, and assemble custom guns at the workbench from materials zombies drop. By night hordes swarm the floodlight: shoot, swing and roll through them, level up with perks, fight a boss every 10th night, and survive 100 nights. Easy/normal/hard, checkpoints every 10 nights, keyboard+mouse and touch controls.">
 <style>
   :root { --font: "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", "WenQuanYi Zen Hei", sans-serif; --ac: #ffd84a; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: #0d0d12; overflow: hidden; font-family: var(--font); color: #eee; user-select: none; -webkit-user-select: none; touch-action: none; }
   #game.play { cursor: none; }
-  #game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; image-rendering: pixelated; }
+  #game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #hud { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 2; }
+  #dock { position: fixed; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 3; display: none; gap: 8px; flex-direction: column; align-items: center; max-width: 98vw; }
+  #dock.show { display: flex; flex-direction: row; }
+  #dock.show.build { flex-direction: column; background: rgba(10, 10, 18, 0.78); border: 1px solid #2c2c3a; border-radius: 12px; padding: 8px; }
+  #dock button { background: rgba(14, 14, 22, 0.82); padding: 10px 16px; font-size: 15px; }
+  #dock button.primary { background: var(--ac); }
+  #dock button.on { border-color: var(--ac); background: rgba(255, 216, 74, 0.22); }
+  #dock button.poor { opacity: 0.55; }
+  #dock kbd { font-family: var(--font); font-size: 11px; color: #aab; border: 1px solid #556; border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+  #dock button.primary kbd { color: #4a3a10; border-color: #8a7020; }
+  #dock.show.build { width: min(820px, 96vw); }
+  #dock .bitems, #dock .bacts { display: flex; gap: 6px; justify-content: center; }
+  #dock .bitems { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; justify-content: flex-start; scrollbar-width: none; }
+  #dock .bitems button { flex: 0 0 auto; padding: 6px 10px; font-size: 14px; text-align: left; } #dock .bitems small { display: block; margin-top: 2px; } #dock .bitems .need { font-size: 11px; margin-right: 4px; }
+  #dock .bacts button { padding: 7px 14px; font-size: 14px; }
+  #dock .bhint { font-size: 12px; color: #99a; }
+  @media (max-height: 520px), (max-width: 700px) {
+    #dock.show.build { width: min(520px, 50vw); padding: 5px; gap: 5px; }
+    #dock .bitems button { padding: 4px 8px; font-size: 12px; } #dock .bitems .need { font-size: 10px; }
+    #dock .bacts button, #dock button { padding: 6px 10px; font-size: 13px; }
+    #dock .bhint { display: none; }
+  }
+  .need { margin-right: 6px; }
   #ui { position: fixed; inset: 0; display: none; z-index: 5; }
   #ui.show { display: flex; align-items: center; justify-content: center; background: rgba(5, 6, 12, 0.72); }
-  #ui.show.p-title, #ui.show.p-diff { background: #0d0d12 url(art/title_bg.png) center / cover no-repeat; image-rendering: pixelated; }
-  #ui.show.p-title::before, #ui.show.p-diff::before { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8, 10, 24, 0.55), rgba(8, 10, 24, 0.85)); }
+  #ui.show.p-title, #ui.show.p-diff { background: transparent; }
+  #ui.show.p-title::before, #ui.show.p-diff::before { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8, 10, 24, 0.25), rgba(8, 10, 24, 0.7)); }
   #ui.show.p-opening { background: #07070c; }
   #ui.show.p-ending { background: rgba(5, 6, 12, 0.93); }
   #ui.show.p-dead { background: rgba(40, 6, 8, 0.6); }
@@ -130,6 +153,8 @@
 </head>
 <body>
 <canvas id="game"></canvas>
+<canvas id="hud"></canvas>
+<div id="dock"></div>
 <div id="ui"></div>
 <script type="module" src="js/main.js"></script>
 </body>

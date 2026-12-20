@@ -1,5 +1,5 @@
 // OUTLIVE 100 — 도시 지도 만들기, 바닥 그림, 충돌, 길찾기
-import { TILE, MAP } from './data.js';
+import { TILE, MAP, STRUCTS } from './data.js';
 import { rng, shade } from './art.js';
 
 export const T = { GRASS: 0, ROAD: 1, WALK: 2, PLAZA: 3, WALL: 4, LOT: 5, RUBBLE: 6, DIRT: 7, NEST: 8 };
@@ -79,23 +79,31 @@ export class World {
   rebuildSolid(structs = []) {
     for (let k = 0; k < this.t.length; k++) this.solid[k] = SOLID[this.t[k]];
     for (const p of this.props) if (p.solid && !p.gone) for (let j = 0; j < p.h; j++) for (let q = 0; q < p.w; q++) this.solid[this.i(p.tx + q, p.ty + j)] = 2;
-    for (const s of structs) if (s.type !== 'spike') this.solid[this.i(s.tx, s.ty)] = 3;
+    for (const s of structs) if (STRUCTS[s.type]?.solid) this.solid[this.i(s.tx, s.ty)] = 3;
     this.flowDirty = true;
   }
 
-  // 빛(발전기)까지 가는 거리 지도. 설치물(3)은 지나갈 수 있다고 보고 부수게 함
+  // 목표까지 가는 거리 지도. 설치물(3)은 지나가는 데 비용이 커서, 막히면 부수고 지나가요
   flowTo(tx, ty, out) {
     const d = out || new Int16Array(MAP * MAP); d.fill(-1);
-    const q = new Int32Array(MAP * MAP); let h = 0, t = 0;
-    const start = [[tx, ty]];
-    for (const [x, y] of start) { if (!this.inb(x, y)) continue; d[this.i(x, y)] = 0; q[t++] = this.i(x, y); }
-    while (h < t) {
-      const c = q[h++], x = c % MAP, y = (c / MAP) | 0, nd = d[c] + 1;
+    const N = MAP * MAP, best = this._best || (this._best = new Int32Array(N));
+    best.fill(0x7fffffff);
+    // 작은 이진 힙 (거리, 칸)
+    const hk = [], hv = [];
+    const push = (k, v) => { let i = hk.length; hk.push(k); hv.push(v); while (i > 0) { const p = (i - 1) >> 1; if (hk[p] <= k) break; hk[i] = hk[p]; hv[i] = hv[p]; i = p; } hk[i] = k; hv[i] = v; };
+    const pop = () => { const k = hk[0], v = hv[0], lk = hk.pop(), lv = hv.pop(); if (hk.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= hk.length) break; if (c + 1 < hk.length && hk[c + 1] < hk[c]) c++; if (hk[c] >= lk) break; hk[i] = hk[c]; hv[i] = hv[c]; i = c; } hk[i] = lk; hv[i] = lv; } return [k, v]; };
+    if (!this.inb(tx, ty)) return d;
+    best[this.i(tx, ty)] = 0; push(0, this.i(tx, ty));
+    while (hk.length) {
+      const [k, c] = pop(); if (k > best[c]) continue;
+      d[c] = Math.min(32000, k);
+      const x = c % MAP, y = (c / MAP) | 0;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = x + dx, ny = y + dy; if (!this.inb(nx, ny)) continue;
-        const n = this.i(nx, ny); if (d[n] >= 0) continue;
-        const s = this.solid[n]; if (s === 1 || (s === 2 && !(nx >= 61 && nx <= 62 && ny >= 61 && ny <= 62))) continue;
-        d[n] = nd; q[t++] = n;
+        const n = this.i(nx, ny), s = this.solid[n];
+        if (s === 1 || (s === 2 && !(nx >= 61 && nx <= 62 && ny >= 61 && ny <= 62))) continue;
+        const nk = k + (s === 3 ? 12 : 1);
+        if (nk < best[n]) { best[n] = nk; push(nk, n); }
       }
     }
     return d;
@@ -106,7 +114,6 @@ export class World {
     const c = document.createElement('canvas'); c.width = MAP * TILE; c.height = MAP * TILE;
     const g = c.getContext('2d');
     for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) this.paintTile(g, x, y);
-    for (const p of this.props) if (p.type === 'car' || p.type === 'tree' || p.type === 'sandbag' || p.type === 'tent') paintStatic(g, p);
     this.canvas = c;
     return c;
   }
@@ -146,7 +153,7 @@ export class World {
   }
 }
 
-function paintStatic(g, p) {
+export function paintStatic(g, p) {
   const x = p.tx * TILE, y = p.ty * TILE;
   if (p.type === 'car') {
     const c = p.col;

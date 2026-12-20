@@ -1,5 +1,5 @@
-// OUTLIVE 100 — 게임 핵심 (액션판): 매일 밤 탐조등으로 몰려오는 좀비와 싸우기
-import { TILE, MAP, TOTAL_NIGHTS, DIFFICULTY, ZOMBIES, BOSSES, MATS, PARTS, MELEES, LEGENDS, GUN_SLOTS, UPGRADES, PERKS, lightR, nightLen } from './data.js';
+// OUTLIVE 100 — 게임 핵심 (3D 판): 낮에는 기지 건설·생존자 구출, 밤에는 탐조등으로 몰려오는 좀비와 싸우기
+import { TILE, MAP, TOTAL_NIGHTS, DIFFICULTY, ZOMBIES, BOSSES, MATS, PARTS, MELEES, LEGENDS, GUN_SLOTS, UPGRADES, PERKS, lightR, nightLen, STRUCTS, BUILD_R, MAX_LAMPS, ROLES, ROLE_ORDER, MAX_SURVIVORS, NAMES } from './data.js';
 import { World, CENTER } from './world.js';
 import { sfx } from './audio.js';
 
@@ -12,18 +12,21 @@ const snap = o => JSON.parse(JSON.stringify(o));
 export const GEN = { x: CENTER, y: CENTER };
 
 // ---------- 저장 ----------
-const SAVE = 'o100x_run', META = 'o100x_meta';
+const SAVE = 'o100x3d_run', META = 'o100x_meta';
 export function loadMeta() { try { return JSON.parse(localStorage.getItem(META)) || {}; } catch (e) { return {}; } }
 export function saveMeta(m) { try { localStorage.setItem(META, JSON.stringify(m)); } catch (e) { } }
 export function hasSave() { try { return !!localStorage.getItem(SAVE); } catch (e) { return false; } }
 function persist() { try { localStorage.setItem(SAVE, JSON.stringify({ cp: G.cp, dayStart: G.dayStart })); } catch (e) { } }
 export function clearRun() { try { localStorage.removeItem(SAVE); } catch (e) { } }
 export function loadRun() { try { const s = JSON.parse(localStorage.getItem(SAVE)); G.cp = s.cp; G.dayStart = s.dayStart; G.run = snap(s.dayStart); return true; } catch (e) { return false; } }
+export function resume() { if (G.run.phase === 'night') startNight(); else startDay(); }
 
 export function newRun(diffKey) {
   G.run = { diffKey, seed: randi(1, 1e9), night: 1, mats: { scrap: 0, powder: 0, wire: 0, crystal: 0 },
     own: { body: ['pistol'], barrel: ['std'], ammo: ['normal'], att: ['none'], melee: ['bat'] },
-    guns: [{ body: 'pistol', barrel: 'std', ammo: 'normal', att: 'none' }, null, null], melee: 'bat', wpn: 0, up: {}, perks: {}, lvl: 1, xp: 0, kills: 0, best: 0, time: 0 };
+    guns: [{ body: 'pistol', barrel: 'std', ammo: 'normal', att: 'none' }, null, null], melee: 'bat', wpn: 0, up: {}, perks: {}, lvl: 1, xp: 0, kills: 0, best: 0, time: 0,
+    phase: 'day', structs: [], survivors: [], nextSid: 1 };
+  G.run.mats.scrap = 150;
   G.cp = snap(G.run); G.dayStart = snap(G.run); persist();
 }
 
@@ -88,32 +91,253 @@ export function setPart(slot, kind, id) {
 }
 export function clearSlot(slot) { const run = G.run; if (slot === 0) return; run.guns[slot] = null; if (run.wpn === slot) run.wpn = 0; persistShop(); }
 export function genLightR() { return G.genHp > 0 ? stat().lightR : 36; }
-export function inLight(x, y, pad = 0) { return dist(x, y, GEN.x, GEN.y) < genLightR() + pad; }
+export const LAMP_R = 72;
+export function inLight(x, y, pad = 0) {
+  if (G.phase === 'day') return false;
+  if (dist(x, y, GEN.x, GEN.y) < genLightR() + pad) return true;
+  if (G.lamps) for (const l of G.lamps) if (dist(x, y, l.x, l.y) < LAMP_R + pad) return true;
+  return false;
+}
 export const upCost = id => UPGRADES[id].base + UPGRADES[id].step * U(id);
+
+// ---------- 공통 준비 ----------
+function ensureWorld() {
+  const run = G.run;
+  G.diff = DIFFICULTY[run.diffKey];
+  if (!G.world || G.world.seed !== run.seed) { G.world = new World(run.seed); G.world.paint(); G.explored = new Uint8Array(MAP * MAP); G.worldVer = (G.worldVer || 0) + 1; }
+  run.structs ||= []; run.survivors ||= []; run.nextSid ||= 1;
+  applyStructs();
+}
+function resetActors() {
+  const st = stat();
+  G.p = { x: CENTER + 8, y: CENTER + 40, vx: 0, vy: 0, face: 1, dir: 'down', aim: -Math.PI / 2, inv: 0, roll: 0, rollCd: 0, rx: 0, ry: 0, atkCd: 0, swing: 0, reload: 0, frame: 0, anim: 0, hurtT: 0, dead: false, recoil: 0, r: 5, hp: st.hpMax, mvA: Math.PI / 2 };
+  const run = G.run;
+  if (run.wpn !== 'm' && !run.guns[run.wpn]) run.wpn = slotList()[0];
+  G.mag = {}; run.guns.forEach((g, i) => { if (g) G.mag[i] = magSize(i); });
+  G.nades = st.nades; G.genHp = st.genMax;
+  G.zs = []; G.bullets = []; G.eshots = []; G.items = []; G.parts = []; G.nums = []; G.gas = []; G.decals = []; G.nadesL = []; G.flashes = []; G.booms = [];
+  G.shadow = null; G.bossE = null; G.bossSpawned = false; G.rescue = []; G.lost = [];
+  G.shake = 0; G.hitstop = 0; G.slow = 0; G.combo = 0; G.comboT = 0; G.flowT = 0; G.levelUps = 0; G.bossWeak = false; G.warned = false; G.endT = 0;
+  G.nightKills = 0; G.nightMats = { scrap: 0, powder: 0, wire: 0, crystal: 0 }; G.pField = null;
+  G.allies = run.survivors.map((s, i) => makeAlly(s, i));
+  G.cam = { x: G.p.x, y: G.p.y };
+}
+function makeAlly(s, i) {
+  const a = i * 2.39996 + 0.4, R = s.role === 'gunner' ? 40 + (i % 2) * 8 : 26 + (i % 3) * 6;
+  const px = GEN.x + Math.cos(a) * R, py = GEN.y + Math.sin(a) * R;
+  return { s, x: px, y: py, post: [px, py], r: 5, vx: 0, vy: 0, hp: allyMax(), cd: Math.random(), aim: a + Math.PI, anim: 0, flash: 0 };
+}
+export const allyMax = () => 60 + 2 * Math.min(100, G.run.night);
+
+// ---------- 낮 시작 (건설 · 구출) ----------
+export function startDay() {
+  const run = G.run;
+  run.phase = 'day'; G.phase = 'day';
+  ensureWorld(); resetActors();
+  G.phaseT = 0; G.len = 1; G.red = false; G.spawnT = 2; G.build = null;
+  // 오늘 구할 생존자
+  const room = MAX_SURVIVORS - run.survivors.length;
+  const n = Math.min(room, run.night <= 2 ? 1 : Math.random() < 0.35 ? 2 : 1);
+  for (let k = 0; k < n; k++) placeRescue(run.night === 1 && k === 0);
+  // 낮에 돌아다니는 좀비
+  const cnt = Math.min(22, 7 + Math.floor(run.night / 5));
+  for (let k = 0; k < cnt; k++) { const a = rand(0, 6.28), R = rand(260, 820); const [x, y] = findSpawn(GEN.x + Math.cos(a) * R, GEN.y + Math.sin(a) * R); if (dist(x, y, GEN.x, GEN.y) > 230) spawnZ(pickType(Math.max(1, run.night - 2)), x, y); }
+  G.banner = { t: 3.5, big: run.night === 1 ? '첫 번째 아침' : `${run.night}번째 날 아침`, small: G.rescue.length ? '기지를 짓고, 생존자를 구해 오세요!' : '기지를 정비하고 밤을 준비하세요' };
+  G.mode = 'play';
+  sfx.day();
+}
+function placeRescue(near) {
+  const w = G.world, run = G.run;
+  for (let tries = 0; tries < 200; tries++) {
+    const a = rand(0, 6.28), R = near ? rand(260, 330) : rand(380, 800);
+    const tx = Math.floor((GEN.x + Math.cos(a) * R) / TILE), ty = Math.floor((GEN.y + Math.sin(a) * R) / TILE);
+    if (!w.inb(tx, ty) || w.solid[w.i(tx, ty)] || !(G.genField[w.i(tx, ty)] >= 0)) continue;
+    const x = tx * TILE + 8, y = ty * TILE + 8;
+    if (G.rescue.some(r => dist(r.x, r.y, x, y) < 200)) continue;
+    const used = run.survivors.map(s => s.name).concat(G.rescue.map(r => r.s.name));
+    const role = near ? 'gunner' : ROLE_ORDER[randi(0, ROLE_ORDER.length - 1)];
+    const name = NAMES.filter(nm => !used.includes(nm))[randi(0, 9)] || '이름 없음';
+    const r = { s: { id: run.nextSid++, name, role }, x, y, r: 5, vx: 0, vy: 0, hp: allyMax(), state: 'wait', anim: 0, flash: 0, aim: 0 };
+    G.rescue.push(r);
+    const guards = near ? 2 : 3 + Math.floor(run.night / 12);
+    for (let k = 0; k < guards; k++) { const [gx, gy] = findSpawn(x + rand(-60, 60), y + rand(-60, 60)); spawnZ(pickType(Math.max(1, run.night - 1)), gx, gy); }
+    return;
+  }
+}
 
 // ---------- 밤 시작 ----------
 export function startNight() {
   const run = G.run;
-  G.diff = DIFFICULTY[run.diffKey];
-  if (!G.world || G.world.seed !== run.seed) { G.world = new World(run.seed); G.world.paint(); G.explored = new Uint8Array(MAP * MAP); }
-  G.world.rebuildSolid([]);
-  const st = stat();
-  G.p = { x: CENTER + 8, y: CENTER + 40, vx: 0, vy: 0, face: 1, dir: 'down', aim: -Math.PI / 2, inv: 0, roll: 0, rollCd: 0, rx: 0, ry: 0, atkCd: 0, swing: 0, reload: 0, frame: 0, anim: 0, hurtT: 0, dead: false, recoil: 0, r: 5, hp: st.hpMax };
-  if (run.wpn !== 'm' && !run.guns[run.wpn]) run.wpn = slotList()[0];
-  G.mag = {}; run.guns.forEach((g, i) => { if (g) G.mag[i] = magSize(i); });
-  G.nades = st.nades; G.genHp = st.genMax;
-  G.zs = []; G.bullets = []; G.eshots = []; G.items = []; G.parts = []; G.nums = []; G.gas = []; G.decals = []; G.nadesL = []; G.flashes = [];
-  G.shadow = null; G.bossE = null; G.bossSpawned = false;
-  G.turrets = []; for (let i = 0; i < U('turret'); i++) { const a = i * Math.PI / 2 + Math.PI / 4; G.turrets.push({ x: GEN.x + Math.cos(a) * 44, y: GEN.y + Math.sin(a) * 44, cd: 0, a: 0 }); }
-  G.cam = { x: G.p.x - 240, y: G.p.y - 135 };
+  run.phase = 'night'; G.phase = 'night';
+  ensureWorld();
+  G.dayStart = snap(run); persist();
+  resetActors();
   G.phaseT = 0; G.len = nightLen(run.night); G.red = run.night % 10 === 0;
-  G.shake = 0; G.hitstop = 0; G.slow = 0; G.combo = 0; G.comboT = 0; G.spawnT = 1.5; G.flowT = 0; G.levelUps = 0; G.bossWeak = false;
-  G.nightKills = 0; G.nightMats = { scrap: 0, powder: 0, wire: 0, crystal: 0 }; G.dark = 0.88;
-  G.genField = G.world.flowTo(61, 61); G.pField = null;
+  G.spawnT = 1.5; G.dark = 0.88;
   G.banner = { t: 3, big: `${run.night}번째 밤`, small: G.red ? '붉은 밤 — 보스가 온다!' : run.night === 1 ? '탐조등으로 몰려오는 좀비를 막아라!' : `${Math.round(G.len)}초 버티기` };
   G.mode = 'play';
+  sfx.night();
 }
-export const startDay = startNight;
+
+// ---------- 설치물 ----------
+export function applyStructs() {
+  const run = G.run, w = G.world;
+  w.rebuildSolid(run.structs);
+  G.structAt = new Map(); for (const s of run.structs) G.structAt.set(w.i(s.tx, s.ty), s);
+  G.lamps = run.structs.filter(s => s.type === 'lamp').map(s => ({ x: s.tx * TILE + 8, y: s.ty * TILE + 8, s }));
+  G.genField = w.flowTo(61, 61, G.genField); G.pField = null; G.flowT = 0;
+  G.structVer = (G.structVer || 0) + 1;
+}
+const engineers = () => (G.allies || []).filter(a => a.s.role === 'engineer').length;
+export function structCost(type) {
+  const c = STRUCTS[type].cost, k = engineers() ? 0.8 : 1, o = {};
+  for (const [m, v] of Object.entries(c)) o[m] = Math.max(1, Math.round(v * k));
+  return o;
+}
+export function buildCheck(type, tx, ty) {
+  const w = G.world, run = G.run;
+  if (!w.inb(tx, ty)) return '여긴 지을 수 없어요';
+  const gx = GEN.x / TILE, gy = GEN.y / TILE;
+  if (Math.hypot(tx + 0.5 - gx, ty + 0.5 - gy) > BUILD_R) return '탐조등에서 너무 멀어요';
+  if (G.structAt.has(w.i(tx, ty))) return '이미 설치물이 있어요';
+  if (w.solid[w.i(tx, ty)]) return '막힌 칸이에요';
+  if (tx >= 60 && tx <= 63 && ty >= 60 && ty <= 63) return '탐조등에 너무 붙었어요';
+  if (STRUCTS[type].solid) {
+    const p = G.p, cx = tx * TILE + 8, cy = ty * TILE + 8;
+    if (Math.abs(p.x - cx) < 14 && Math.abs(p.y - cy) < 14) return '내가 서 있는 칸이에요';
+    if (G.allies.some(a => Math.abs(a.x - cx) < 12 && Math.abs(a.y - cy) < 12)) return '생존자가 서 있어요';
+  }
+  if (type === 'lamp' && G.lamps.length >= MAX_LAMPS) return `조명탑은 ${MAX_LAMPS}개까지예요`;
+  if (!canPay(structCost(type))) return '재료가 부족해요';
+  return null;
+}
+export function buildAt(type, tx, ty) {
+  const err = buildCheck(type, tx, ty); if (err) { sfx.block(); return err; }
+  pay(structCost(type));
+  G.run.structs.push({ type, tx, ty, hp: STRUCTS[type].hp });
+  applyStructs(); sfx.craft(); persistShop();
+  for (let i = 0; i < 8; i++) G.parts.push({ x: tx * TILE + 8, y: ty * TILE + 8, vx: rand(-60, 60), vy: rand(-60, 60), t: 0.4, col: '#c8b8a0', fr: 5 });
+  return null;
+}
+export function removeAt(tx, ty) {
+  const w = G.world, s = G.structAt.get(w.i(tx, ty)); if (!s) return '철거할 게 없어요';
+  const c = STRUCTS[s.type].cost, k = s.hp / STRUCTS[s.type].hp * 0.5;
+  for (const [m, v] of Object.entries(c)) G.run.mats[m] += Math.floor(v * k);
+  G.run.structs = G.run.structs.filter(o => o !== s);
+  applyStructs(); sfx.break(); persistShop();
+  return null;
+}
+export function structAtTile(tx, ty) { return G.structAt?.get(G.world.i(tx, ty)) || null; }
+function hurtStruct(s, dmg) {
+  s.hp -= dmg; s.hit = 0.15;
+  if (s.hp <= 0) destroyStruct(s);
+  else if (Math.random() < 0.3) sfx.wood();
+}
+function destroyStruct(s) {
+  if (s.gone) return; s.gone = true;
+  G.run.structs = G.run.structs.filter(o => o !== s);
+  const x = s.tx * TILE + 8, y = s.ty * TILE + 8;
+  for (let i = 0; i < 14; i++) G.parts.push({ x, y, vx: rand(-120, 120), vy: rand(-120, 120), t: rand(0.3, 0.7), col: s.type === 'barricade' ? '#8a6a44' : '#8a8a92', fr: 4 });
+  sfx.break(); G.shake = Math.max(G.shake, 2);
+  applyStructs();
+}
+function updateStructs(dt) {
+  const n = G.run.night;
+  for (const s of G.run.structs) {
+    if (s.gone) continue;
+    s.hit = (s.hit || 0) - dt; s.cd = (s.cd || 0) - dt;
+    const x = s.tx * TILE + 8, y = s.ty * TILE + 8;
+    if (s.type === 'turret') {
+      if (s.cd > 0) continue;
+      let best = null, bd = 150; for (const z of G.zs) { if (z.dead) continue; const d = dist(x, y, z.x, z.y); if (d < bd) { bd = d; best = z; } }
+      if (!best) { s.cd = 0.2; continue; }
+      s.cd = 0.32; s.a = Math.atan2(best.y - y, best.x - x);
+      G.bullets.push({ x, y, vx: Math.cos(s.a) * 460, vy: Math.sin(s.a) * 460, dmg: 12 * (1 + 0.025 * n) * (1 + 0.1 * U('dmg')), pierce: 1, life: 0.45, knock: 30, hit: new Set(), col: '#ffe08a' });
+      G.flashes.push({ x: x + Math.cos(s.a) * 8, y: y + Math.sin(s.a) * 8, t: 0.05 }); sfx.smg();
+    } else if (s.type === 'spikes') {
+      if (s.cd > 0) continue;
+      let hit = false;
+      for (const z of G.zs) if (!z.dead && Math.abs(z.x - x) < 10 && Math.abs(z.y - y) < 10) { hurtZ(z, 10 * (1 + 0.03 * n), 0, 0, { quiet: true }); z.slowT = Math.max(z.slowT || 0, 0.5); hit = true; }
+      if (hit) { s.cd = 0.4; hurtStruct(s, 5); } else s.cd = 0.1;
+    } else if (s.type === 'mine') {
+      if (G.zs.some(z => !z.dead && dist(z.x, z.y, x, y) < 11)) { destroyStruct(s); explode(x, y, 52, 160 * (1 + 0.03 * n)); }
+    }
+  }
+}
+
+// ---------- 생존자 ----------
+function updateAllies(dt) {
+  const n = G.run.night, p = G.p, night = G.phase === 'night';
+  for (const a of G.allies) {
+    a.cd -= dt; a.flash -= dt;
+    // 자리로 돌아가기
+    const [px, py] = a.post, dp = dist(a.x, a.y, px, py);
+    let mx = 0, my = 0;
+    if (dp > 4) { mx = (px - a.x) / dp; my = (py - a.y) / dp; }
+    a.vx += (mx * 55 - a.vx) * Math.min(1, dt * 8); a.vy += (my * 55 - a.vy) * Math.min(1, dt * 8);
+    moveC(a, dt);
+    a.moving = dp > 4; if (a.moving) { a.anim += dt * 8; a.aim = Math.atan2(my, mx); }
+    if (!night) continue;
+    const role = a.s.role;
+    if (role === 'gunner' && a.cd <= 0) {
+      let best = null, bd = 170; for (const z of G.zs) { if (z.dead) continue; const d = dist(a.x, a.y, z.x, z.y); if (d < bd && los(a.x, a.y, z.x, z.y)) { bd = d; best = z; } }
+      if (best) {
+        a.cd = 0.45; a.aim = Math.atan2(best.y - a.y, best.x - a.x);
+        G.bullets.push({ x: a.x, y: a.y - 3, vx: Math.cos(a.aim) * 480, vy: Math.sin(a.aim) * 480, dmg: 11 * (1 + 0.03 * n), pierce: 1, life: 0.45, knock: 40, hit: new Set(), col: '#ffd0a0' });
+        G.flashes.push({ x: a.x + Math.cos(a.aim) * 8, y: a.y + Math.sin(a.aim) * 8, t: 0.05 }); sfx.gun();
+      } else a.cd = 0.2;
+    }
+    if (role === 'medic') {
+      if (!p.dead && dist(a.x, a.y, p.x, p.y) < 90) { const mx2 = stat().hpMax; if (p.hp < mx2) { p.hp = Math.min(mx2, p.hp + 4 * dt); if (Math.random() < dt * 4) G.parts.push({ x: p.x + rand(-5, 5), y: p.y, vx: 0, vy: -20, t: 0.6, col: '#7fe07a', fr: 1, h: 10 }); } }
+      for (const o of G.allies) if (o.hp < allyMax() && dist(a.x, a.y, o.x, o.y) < 90) o.hp = Math.min(allyMax(), o.hp + 3 * dt);
+    }
+    if (role === 'engineer') {
+      let best = null, bd = 130; for (const s of G.run.structs) { const mx2 = STRUCTS[s.type].hp; if (s.hp >= mx2 || s.type === 'mine') continue; const d = dist(a.x, a.y, s.tx * TILE + 8, s.ty * TILE + 8); if (d < bd) { bd = d; best = s; } }
+      if (best) { best.hp = Math.min(STRUCTS[best.type].hp, best.hp + 10 * dt); a.fix = best; } else a.fix = null;
+    }
+  }
+}
+function hurtAlly(a, dmg, fx, fy) {
+  a.hp -= dmg; a.flash = 0.12; sfx.hurt();
+  for (let i = 0; i < 5; i++) G.parts.push({ x: a.x, y: a.y - 4, vx: rand(-80, 80), vy: rand(-80, 80), t: 0.35, col: '#c8303a', fr: 5 });
+  if (a.hp <= 0) {
+    a.dead = true;
+    G.allies = G.allies.filter(o => o !== a); G.rescue = G.rescue.filter(o => o !== a);
+    G.run.survivors = G.run.survivors.filter(o => o.id !== a.s.id);
+    G.lost.push(a.s); G.parts.push({ corpse: true, type: 'ally', role: a.s.role, x: a.x, y: a.y, t: 8, sc: 1, face: 1 });
+    G.banner = { t: 2.5, big: `${a.s.name}(${ROLES[a.s.role].ko})이(가) 쓰러졌다…`, small: '' };
+  }
+}
+function updateRescue(dt) {
+  const p = G.p;
+  for (const r of G.rescue) {
+    r.flash -= dt;
+    const d = dist(r.x, r.y, p.x, p.y);
+    if (r.state === 'wait') {
+      r.anim += dt * 2; r.aim = Math.atan2(p.y - r.y, p.x - r.x);
+      if (d < 22 && !p.dead) { r.state = 'follow'; sfx.pickup(); G.banner = { t: 2.5, big: `${r.s.name} (${ROLES[r.s.role].ko})`, small: '"고마워요! 기지까지 따라갈게요!"' }; }
+      continue;
+    }
+    // 따라오기
+    let mx = 0, my = 0;
+    if (d > 24) {
+      const dir = d < 70 && los(r.x, r.y, p.x, p.y) ? [(p.x - r.x) / d, (p.y - r.y) / d] : flowDir(G.pField, r.x, r.y);
+      if (dir) { mx = dir[0]; my = dir[1]; }
+    }
+    const sp = stat().speed * 0.95;
+    r.vx += (mx * sp - r.vx) * Math.min(1, dt * 8); r.vy += (my * sp - r.vy) * Math.min(1, dt * 8);
+    moveC(r, dt);
+    r.moving = Math.abs(r.vx) + Math.abs(r.vy) > 8; if (r.moving) { r.anim += dt * 8; r.aim = Math.atan2(r.vy, r.vx); }
+    if (dist(r.x, r.y, GEN.x, GEN.y) < 110) {
+      r.joined = true; G.run.survivors.push(r.s);
+      const a = makeAlly(r.s, G.allies.length); a.x = r.x; a.y = r.y; a.hp = r.hp; G.allies.push(a);
+      G.banner = { t: 3, big: `${r.s.name} 합류!`, small: `${ROLES[r.s.role].ko}: ${ROLES[r.s.role].desc}` }; sfx.level(); gainXp(15);
+      persistShop();
+    }
+  }
+  G.rescue = G.rescue.filter(r => !r.joined);
+}
+export function endDay() { if (G.phase !== 'day') return; startNight(); }
 
 export function pickType(night) {
   const pool = Object.entries(ZOMBIES).filter(([, z]) => z.from <= night && z.w > 0);
@@ -188,37 +412,59 @@ export function takePerk(k) {
 }
 
 function updateZ(z, dt) {
-  const p = G.p;
+  const p = G.p, day = G.phase === 'day';
   z.t += dt; z.flash -= dt; z.atkCd -= dt; z.spCd -= dt; if (z.slowT > 0) z.slowT -= dt;
   if (z.burn > 0) { z.burn -= dt; z.burnT = (z.burnT || 0) - dt; if (z.burnT <= 0) { z.burnT = 0.3; hurtZ(z, 4 * stat().dmg, 0, 0, { quiet: true }); if (Math.random() < 0.7) G.parts.push({ x: z.x + rand(-4, 4), y: z.y - rand(0, 10), vx: 0, vy: -30, t: 0.4, col: '#ff9a3a', fr: 1 }); } if (z.dead) return; }
   if (z.stun > 0) { z.stun -= dt; z.vx *= 0.85; z.vy *= 0.85; moveC(z, dt); return; }
   const dp = dist(z.x, z.y, p.x, p.y);
-  // 플레이어가 가까우면 플레이어, 아니면 탐조등(발전기)
-  const chaseP = !p.dead && (dp < (z.boss ? 80 : 150) || (z.aggro || 0) > z.t);
-  let mx = 0, my = 0, target = chaseP ? 'p' : 'gen';
-  if (chaseP && dp < 90 && los(z.x, z.y, p.x, p.y)) { mx = (p.x - z.x) / (dp || 1); my = (p.y - z.y) / (dp || 1); }
-  else { const dir = flowDir(chaseP ? G.pField : G.genField, z.x, z.y); if (dir) { mx = dir[0]; my = dir[1]; } else { const tx = chaseP ? p.x : GEN.x, ty = chaseP ? p.y : GEN.y, d = dist(z.x, z.y, tx, ty) || 1; mx = (tx - z.x) / d; my = (ty - z.y) / d; } }
-  let reach = false;
-  if (target === 'p' && dp < z.r + 9) reach = true;
-  if (target === 'gen' && dist(z.x, z.y, GEN.x, GEN.y) < 22 + z.r && G.genHp > 0) reach = true;
-  if (z.d.spit && dp < 140 && dp > 45) { mx *= 0.2; my *= 0.2; if (z.spCd <= 0) { z.spCd = rand(2.2, 3.2); const a = Math.atan2(p.y - z.y, p.x - z.x); G.eshots.push({ x: z.x, y: z.y - 4, vx: Math.cos(a) * 140, vy: Math.sin(a) * 140, dmg: 8, t: 1.6 }); sfx.glass(); } }
+  // 목표: 가까운 플레이어 > 가까운 생존자 > 탐조등(밤) / 어슬렁(낮)
+  const range = z.boss ? 80 : day ? 110 : 150;
+  let tgt = null, td = 1e9;
+  if (!p.dead && (dp < range || (z.aggro || 0) > z.t)) { tgt = p; td = dp; }
+  if (!tgt || td > 40) for (const a of G.allies.concat(G.rescue)) { const d = dist(z.x, z.y, a.x, a.y); if (d < 70 && d < td) { tgt = a; td = d; } }
+  let mx = 0, my = 0;
+  if (tgt) {
+    if (td < 90 && los(z.x, z.y, tgt.x, tgt.y)) { mx = (tgt.x - z.x) / (td || 1); my = (tgt.y - z.y) / (td || 1); }
+    else { const dir = flowDir(tgt === p ? G.pField : null, z.x, z.y); if (dir) { mx = dir[0]; my = dir[1]; } else { mx = (tgt.x - z.x) / (td || 1); my = (tgt.y - z.y) / (td || 1); } }
+  } else if (!day) {
+    const dir = flowDir(G.genField, z.x, z.y); if (dir) { mx = dir[0]; my = dir[1]; } else { const d = dist(z.x, z.y, GEN.x, GEN.y) || 1; mx = (GEN.x - z.x) / d; my = (GEN.y - z.y) / d; }
+  } else {
+    // 낮: 천천히 어슬렁
+    if (!z.wx || z.t > (z.wt || 0)) { z.wx = z.x + rand(-60, 60); z.wy = z.y + rand(-60, 60); z.wt = z.t + rand(3, 7); }
+    const d = dist(z.x, z.y, z.wx, z.wy); if (d > 6) { mx = (z.wx - z.x) / d * 0.4; my = (z.wy - z.y) / d * 0.4; }
+  }
+  // 설치물이 길을 막으면 부순다
+  let reach = false, sTgt = null;
+  if (mx || my) {
+    const ml = Math.hypot(mx, my) || 1, ax = z.x + mx / ml * (z.r + 7), ay = z.y + my / ml * (z.r + 7);
+    const w = G.world, tx = Math.floor(ax / TILE), ty = Math.floor(ay / TILE);
+    if (w.inb(tx, ty) && w.solid[w.i(tx, ty)] === 3) { sTgt = G.structAt.get(w.i(tx, ty)); if (sTgt) reach = true; }
+  }
+  const genT = !tgt && !day && !sTgt;
+  if (tgt && td < z.r + 9) reach = true;
+  if (genT && dist(z.x, z.y, GEN.x, GEN.y) < 22 + z.r && G.genHp > 0) reach = true;
+  if (z.d.spit && dp < 140 && dp > 45 && !p.dead) { mx *= 0.2; my *= 0.2; if (z.spCd <= 0) { z.spCd = rand(2.2, 3.2); const a = Math.atan2(p.y - z.y, p.x - z.x); G.eshots.push({ x: z.x, y: z.y - 4, vx: Math.cos(a) * 140, vy: Math.sin(a) * 140, dmg: 8, t: 1.6 }); sfx.glass(); } }
   if (z.d.scream && z.spCd <= 0 && dp < 220) { z.spCd = 7; sfx.scream(); G.parts.push({ ring: true, x: z.x, y: z.y, t: 0.7, r: 6 }); if (G.zs.length < 90) for (let i = 0; i < 2; i++) spawnZ('wanderer', z.x + rand(-30, 30), z.y + rand(-30, 30)).aggro = z.t + 8; }
   if (z.atk > 0) {
     z.atk -= dt; mx = my = 0;
     if (z.atk <= 0) {
       z.atkCd = 1;
       const dmg = z.d.dmg * G.diff.zdmg * (z.boss ? 2.2 : 1);
-      if (target === 'p' && dist(z.x, z.y, p.x, p.y) < z.r + 13) hurtP(dmg, z.x, z.y);
-      else if (target === 'gen' && dist(z.x, z.y, GEN.x, GEN.y) < 28 + z.r) hurtGen(dmg * (z.d.heavy || z.boss ? 1.6 : 0.6));
+      const t = z.atkT;
+      if (t && t.type && t.tx !== undefined) { if (!t.gone) hurtStruct(t, dmg * (z.d.heavy || z.boss ? 2.5 : 1.2)); }
+      else if (t === p) { if (dist(z.x, z.y, p.x, p.y) < z.r + 13) hurtP(dmg, z.x, z.y); }
+      else if (t && t.s) { if (!t.dead && dist(z.x, z.y, t.x, t.y) < z.r + 13) hurtAlly(t, dmg, z.x, z.y); }
+      else if (t === 'gen' && dist(z.x, z.y, GEN.x, GEN.y) < 28 + z.r) hurtGen(dmg * (z.d.heavy || z.boss ? 1.6 : 0.6));
     }
-  } else if (reach && z.atkCd <= 0 && z.d.dmg > 0) z.atk = 0.4;
+  } else if (reach && z.atkCd <= 0 && z.d.dmg > 0) { z.atk = 0.4; z.atkT = sTgt || tgt || 'gen'; }
   let buff = 1; for (const l of G.leaders) if (l !== z && dist(l.x, l.y, z.x, z.y) < 90) buff = 1.35;
-  const sp = z.d.sp * z.speedMul * buff * (inLight(z.x, z.y) ? 0.8 : 1) * (G.genHp <= 0 ? 1.2 : 1) * (z.boss ? 1.3 : 1) * (z.slowT > 0 ? 0.45 : 1);
+  const sp = z.d.sp * z.speedMul * buff * (inLight(z.x, z.y) ? 0.8 : 1) * (G.genHp <= 0 && !day ? 1.2 : 1) * (z.boss ? 1.3 : 1) * (z.slowT > 0 ? 0.45 : 1) * (day ? 0.8 : 1);
   if (reach && !z.atk) { mx *= 0.2; my *= 0.2; }
   for (const o of G.zs) { if (o === z || o.dead) continue; const dx = z.x - o.x, dy = z.y - o.y, d2 = dx * dx + dy * dy, rr = z.r + o.r; if (d2 < rr * rr && d2 > 0.01) { const d = Math.sqrt(d2); z.x += dx / d * (rr - d) * 0.3; z.y += dy / d * (rr - d) * 0.3; } }
   z.vx += (mx * sp - z.vx) * Math.min(1, dt * 8); z.vy += (my * sp - z.vy) * Math.min(1, dt * 8);
   moveC(z, dt);
-  if (Math.abs(z.vx) + Math.abs(z.vy) > 5) { z.anim += dt * 6; z.frame = 1 + (Math.floor(z.anim) % 2); setDir(z, z.vx, z.vy); } else z.frame = 0;
+  if (Math.abs(z.vx) + Math.abs(z.vy) > 5) { z.anim += dt * 6; z.frame = 1 + (Math.floor(z.anim) % 2); setDir(z, z.vx, z.vy); z.face2 = Math.atan2(z.vy, z.vx); } else z.frame = 0;
+  if (z.atk > 0 && z.atkT) { const t = z.atkT, tx = t === 'gen' ? GEN.x : t.tx !== undefined ? t.tx * TILE + 8 : t.x, ty = t === 'gen' ? GEN.y : t.tx !== undefined ? t.ty * TILE + 8 : t.y; z.face2 = Math.atan2(ty - z.y, tx - z.x); }
 }
 function los(x1, y1, x2, y2) { const d = dist(x1, y1, x2, y2), n = Math.ceil(d / 6); for (let k = 1; k < n; k++) if (G.world.blocked(x1 + (x2 - x1) * k / n, y1 + (y2 - y1) * k / n)) return false; return true; }
 function setDir(o, vx, vy) { if (Math.abs(vx) > Math.abs(vy) * 1.1) { o.dir = 'side'; o.face = vx > 0 ? 1 : -1; } else o.dir = vy > 0 ? 'down' : 'up'; }
@@ -314,10 +560,10 @@ function updatePlayer(dt, inp) {
     p.vx += ((inp.mx / len) * sp * k - p.vx) * Math.min(1, dt * 14); p.vy += ((inp.my / len) * sp * k - p.vy) * Math.min(1, dt * 14);
   }
   moveC(p, dt);
-  if (Math.abs(p.vx) + Math.abs(p.vy) > 10) { p.anim += dt * 8; p.frame = 1 + (Math.floor(p.anim) % 2); } else p.frame = 0;
+  if (Math.abs(p.vx) + Math.abs(p.vy) > 10) { p.anim += dt * 8; p.frame = 1 + (Math.floor(p.anim) % 2); if (inp.mx || inp.my) p.mvA = Math.atan2(inp.my, inp.mx); } else p.frame = 0;
   setDir(p, Math.cos(p.aim), Math.sin(p.aim));
   if (p.reload > 0) { p.reload -= dt; if (p.reload <= 0) { G.mag[run.wpn] = magSize(run.wpn); sfx.cock(); } }
-  if (inp.fire && p.atkCd <= 0 && p.roll <= 0) {
+  if (inp.fire && p.atkCd <= 0 && p.roll <= 0 && !G.build) {
     if (w.melee) swing(w);
     else if (G.mag[run.wpn] > 0 && p.reload <= 0) shoot(w);
     else startReload();
@@ -330,7 +576,7 @@ function updatePlayer(dt, inp) {
     if (d < st.magnet || it.vac) { const k = it.vac ? 10 : 6; it.vx += (p.x - it.x) * k * dt * 4; it.vy += (p.y - it.y) * k * dt * 4; }
     if (d < 11) {
       it.taken = true;
-      if (MATS[it.res]) { run.mats[it.res] += it.v; G.nightMats[it.res] += it.v; sfx.coin(); if (it.res === 'crystal') num(p.x, p.y - 20, '변이 결정!', '#d090ff', true); }
+      if (MATS[it.res]) { const v = Math.round(it.v * (1 + 0.25 * Math.min(2, G.allies.filter(a => a.s.role === 'scout').length))); run.mats[it.res] += v; G.nightMats[it.res] += v; sfx.coin(); if (it.res === 'crystal') num(p.x, p.y - 20, '변이 결정!', '#d090ff', true); }
       if (it.res === 'med') { p.hp = Math.min(st.hpMax, p.hp + 30); num(p.x, p.y - 20, '+30', '#7fe07a'); sfx.pickup(); }
       if (it.res === 'nade') { G.nades++; num(p.x, p.y - 20, '수류탄 +1', '#ffd84a'); sfx.pickup(); }
     }
@@ -376,7 +622,7 @@ function throwNade() {
 export function explode(x, y, r, dmg, small) {
   if (small) { G.parts.push({ boom: true, x, y, t: 0.25, r }); for (const z of G.zs) { if (z.dead) continue; const d = dist(z.x, z.y, x, y); if (d < r + z.r) hurtZ(z, dmg, (z.x - x) * 3, (z.y - y) * 3, { boom: true, quiet: true }); } return; }
   sfx.boom(); G.shake = Math.max(G.shake, 7); G.hitstop = Math.max(G.hitstop, 0.04);
-  G.parts.push({ boom: true, x, y, t: 0.35, r });
+  G.parts.push({ boom: true, x, y, t: 0.35, r }); G.booms.push({ x, y, t: 0.35, r });
   for (let i = 0; i < 22; i++) { const a = rand(0, 6.3), s = rand(60, 240); G.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: rand(0.3, 0.6), col: ['#ffd84a', '#ff8a3a', '#e04a3a', '#5a5a5a'][randi(0, 3)], fr: 4 }); }
   G.decals.push({ x, y, r: r * 0.6, col: 'rgba(20,18,20,0.5)', t: 40 });
   for (const z of G.zs) { if (z.dead) continue; const d = dist(z.x, z.y, x, y); if (d < r + z.r) { const k = 1 - d / (r + z.r); hurtZ(z, dmg * (0.4 + 0.6 * k), (z.x - x) / (d || 1) * 220 * k, (z.y - y) / (d || 1) * 220 * k, { boom: true }); } }
@@ -385,7 +631,7 @@ export function explode(x, y, r, dmg, small) {
 // ---------- 그림자 (어둠 속에서 다가오는 괴물, 조준한 쪽 손전등에 비치면 도망) ----------
 function updateShadow(dt) {
   const p = G.p, run = G.run;
-  if (run.night < 3 || p.dead) { G.shadow = null; return; }
+  if (run.night < 3 || p.dead || G.phase !== 'night') { G.shadow = null; return; }
   if (!G.shadow) G.shadow = { state: 'wait', t: rand(15, 25), x: 0, y: 0, exp: 0 };
   const s = G.shadow; s.t -= dt;
   if (s.state === 'wait') { if (s.t <= 0 && !inLight(p.x, p.y, 20)) { const a = p.aim + Math.PI + rand(-0.8, 0.8); s.x = p.x + Math.cos(a) * 200; s.y = p.y + Math.sin(a) * 200; s.state = 'stalk'; s.exp = 0; G.shadowWarn = 2.5; sfx.groan(); } else if (s.t <= 0) s.t = 3; return; }
@@ -423,7 +669,7 @@ function updateShots(dt) {
   }
   G.bullets = G.bullets.filter(b => !b.dead);
   const p = G.p;
-  for (const e of G.eshots) { e.t -= dt; e.x += e.vx * dt; e.y += e.vy * dt; if (w.blocked(e.x, e.y)) e.dead = true; if (dist(e.x, e.y, p.x, p.y) < 7) { hurtP(e.dmg * G.diff.zdmg, e.x - e.vx, e.y - e.vy); e.dead = true; } if (e.t <= 0) e.dead = true; }
+  for (const e of G.eshots) { e.t -= dt; e.x += e.vx * dt; e.y += e.vy * dt; if (w.blocked(e.x, e.y)) e.dead = true; if (dist(e.x, e.y, p.x, p.y) < 7) { hurtP(e.dmg * G.diff.zdmg, e.x - e.vx, e.y - e.vy); e.dead = true; } for (const a of G.allies) if (!e.dead && dist(e.x, e.y, a.x, a.y) < 7) { hurtAlly(a, e.dmg * G.diff.zdmg, e.x, e.y); e.dead = true; } if (e.t <= 0) e.dead = true; }
   G.eshots = G.eshots.filter(e => !e.dead);
   for (const n of G.nadesL) {
     n.t -= dt; n.vx *= 0.96; n.vy *= 0.96; const ox = n.x, oy = n.y; n.x += n.vx * dt; n.y += n.vy * dt;
@@ -441,6 +687,7 @@ function updateShots(dt) {
   for (const d of G.decals) d.t -= dt; G.decals = G.decals.filter(d => d.t > 0); if (G.decals.length > 200) G.decals.splice(0, G.decals.length - 200);
   for (const n of G.nums) { n.t -= dt; n.y -= 22 * dt; } G.nums = G.nums.filter(n => n.t > 0);
   for (const f of G.flashes) f.t -= dt; G.flashes = G.flashes.filter(f => f.t > 0);
+  for (const f of G.booms) f.t -= dt; G.booms = G.booms.filter(f => f.t > 0);
 }
 function chain(from, dmg, n, hit) {
   let cur = from;
@@ -453,22 +700,11 @@ function chain(from, dmg, n, hit) {
 }
 export function num(x, y, text, col, big) { G.nums.push({ x, y, text, col, t: 0.9, big }); }
 
-function updateTurrets(dt) {
-  if (G.genHp <= 0) return;
-  for (const s of G.turrets) {
-    s.cd -= dt; if (s.cd > 0) continue;
-    let best = null, bd = 140; for (const z of G.zs) { if (z.dead) continue; const d = dist(s.x, s.y, z.x, z.y); if (d < bd) { bd = d; best = z; } }
-    if (!best) { s.cd = 0.2; continue; }
-    s.cd = 0.35; s.a = Math.atan2(best.y - s.y, best.x - s.x);
-    G.bullets.push({ x: s.x, y: s.y, vx: Math.cos(s.a) * 430, vy: Math.sin(s.a) * 430, dmg: 12 * (1 + 0.025 * G.run.night), pierce: 1, life: 0.5, knock: 30, hit: new Set() });
-    G.flashes.push({ x: s.x + Math.cos(s.a) * 8, y: s.y + Math.sin(s.a) * 8, t: 0.05 }); sfx.smg();
-  }
-}
 function findSpawn(x, y) {
   const w = G.world;
   for (let k = 0; k < 30; k++) {
     const tx = Math.floor((x + rand(-40, 40) * k / 5) / TILE), ty = Math.floor((y + rand(-40, 40) * k / 5) / TILE);
-    if (w.inb(tx, ty) && w.solid[w.i(tx, ty)] === 0 && G.genField[w.i(tx, ty)] >= 0) return [tx * TILE + 8, ty * TILE + 8];
+    if (w.inb(tx, ty) && w.solid[w.i(tx, ty)] === 0 && G.genField[w.i(tx, ty)] >= 0 && !(tx > 50 && tx < 74 && ty > 50 && ty < 74)) return [tx * TILE + 8, ty * TILE + 8];
   }
   return [GEN.x + 340, GEN.y];
 }
@@ -505,8 +741,11 @@ function updateNight(dt) {
 function dawn() {
   const run = G.run, survived = run.night;
   G.warned = false; G.endT = 0;
-  run.night++;
-  G.dawnInfo = { night: survived, kills: G.nightKills, mats: G.nightMats, gen: Math.round(G.genHp / stat().genMax * 100) };
+  run.night++; run.phase = 'day';
+  // 아침 정비: 설치물 수리, 생존자 회복
+  const eng = engineers();
+  for (const s of run.structs) s.hp = Math.min(STRUCTS[s.type].hp, s.hp + STRUCTS[s.type].hp * (eng ? 1 : 0.5));
+  G.dawnInfo = { night: survived, kills: G.nightKills, mats: G.nightMats, gen: Math.round(G.genHp / stat().genMax * 100), lost: G.lost.slice(), structs: run.structs.length, eng };
   const m = loadMeta(); m.best = Math.max(m.best || 0, survived);
   if (survived >= TOTAL_NIGHTS && !run.endless) { m.cleared = true; saveMeta(m); G.mode = 'ending'; clearRun(); return; }
   saveMeta(m);
@@ -516,12 +755,12 @@ function dawn() {
   G.mode = 'dawn';
 }
 export function nextNight() { startNight(); }
-export function continueEndless() { G.run.endless = true; G.dayStart = snap(G.run); G.cp = snap(G.run); persist(); startNight(); }
+export function continueEndless() { G.run.endless = true; G.run.phase = 'day'; G.dayStart = snap(G.run); G.cp = snap(G.run); persist(); startDay(); }
 export function retry() {
   const mode = G.diff.death;
   if (mode === 'day') G.run = snap(G.dayStart);
   else { G.run = snap(G.cp); if (mode === 'cp-loss') for (const k in G.run.mats) G.run.mats[k] = Math.floor(G.run.mats[k] / 2); }
-  G.dayStart = snap(G.run); persist(); startNight();
+  G.dayStart = snap(G.run); persist(); resume();
 }
 export function buyUpgrade(id) {
   const run = G.run, u = UPGRADES[id], lv = U(id);
@@ -529,14 +768,14 @@ export function buyUpgrade(id) {
   const c = upCost(id); if (run.mats.scrap < c) return '고철이 부족해요';
   run.mats.scrap -= c; run.up[id] = lv + 1; sfx.level(); persistShop(); return null;
 }
-function persistShop() { G.dayStart = snap(G.run); persist(); }
+function persistShop() { if (G.phase === 'night') return; G.dayStart = snap(G.run); persist(); }
 
 // ---------- 메인 업데이트 ----------
 export function update(dt, inp) {
   if (G.mode !== 'play') return;
   if (G.hitstop > 0) { G.hitstop -= dt; return; }
   if (G.slow > 0) { G.slow -= dt; dt *= 0.4; }
-  const p = G.p;
+  const p = G.p, day = G.phase === 'day';
   G.run.time += dt;
   if (!p.dead) updatePlayer(dt, inp);
   else { G.deadT -= dt / 0.4; if (G.deadT <= 0) { G.mode = 'dead'; return; } }
@@ -545,19 +784,27 @@ export function update(dt, inp) {
   for (const z of G.zs) if (!z.dead) updateZ(z, dt);
   if (G.bossE && !G.bossE.dead) bossPattern(G.bossE, dt);
   G.zs = G.zs.filter(z => !z.dead);
-  updateShadow(dt);
-  updateTurrets(dt);
+  updateAllies(dt);
+  updateStructs(dt);
+  if (day) { updateRescue(dt); updateDay(dt); }
+  else { updateShadow(dt); updateNight(dt); }
   updateShots(dt);
-  updateNight(dt);
   const ex = Math.floor(p.x / TILE), ey = Math.floor(p.y / TILE);
   for (let j = -9; j <= 9; j++) for (let i = -9; i <= 9; i++) { const x = ex + i, y = ey + j; if (x >= 0 && y >= 0 && x < MAP && y < MAP && i * i + j * j < 81) G.explored[y * MAP + x] = 1; }
-  const tx = p.x - 240 + Math.cos(p.aim) * 30, ty = p.y - 135 + Math.sin(p.aim) * 30;
-  G.cam.x += (tx - G.cam.x) * Math.min(1, dt * 6); G.cam.y += (ty - G.cam.y) * Math.min(1, dt * 6);
-  G.cam.x = clamp(G.cam.x, 0, MAP * TILE - 480); G.cam.y = clamp(G.cam.y, 0, MAP * TILE - 270);
   G.shake = Math.max(0, G.shake - dt * 20);
   G.genHit = (G.genHit || 0) - dt;
   if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
   G.comboPop = Math.max(0, (G.comboPop || 0) - dt * 4);
   G.shadowWarn = (G.shadowWarn || 0) - dt;
   if (G.banner) { G.banner.t -= dt; if (G.banner.t <= 0) G.banner = null; }
+}
+function updateDay(dt) {
+  G.phaseT += dt;
+  // 낮에도 가끔 좀비가 나타나요 (기지 밖)
+  G.spawnT -= dt;
+  const cap = Math.min(26, 9 + Math.floor(G.run.night / 5));
+  if (G.spawnT <= 0) {
+    G.spawnT = 3.5;
+    if (G.zs.length < cap) { const p = G.p, a = rand(0, 6.28), [x, y] = findSpawn(p.x + Math.cos(a) * 330, p.y + Math.sin(a) * 330); if (dist(x, y, p.x, p.y) > 240 && dist(x, y, GEN.x, GEN.y) > 230) spawnZ(pickType(Math.max(1, G.run.night - 2)), x, y); }
+  }
 }

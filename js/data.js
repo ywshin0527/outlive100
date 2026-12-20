@@ -1,5 +1,5 @@
-// OUTLIVE 100 — 게임 데이터 (탐조등 액션판)
-// 위에서 보는 도시. 매일 밤 탐조등으로 몰려오는 좀비 떼와 싸운다.
+// OUTLIVE 100 — 게임 데이터 (3D 판)
+// 낮: 기지를 짓고 생존자를 구출한다. 밤: 탐조등으로 몰려오는 좀비 떼와 싸운다.
 
 export const VW = 480, VH = 270, TILE = 16;
 export const TOTAL_NIGHTS = 100;
@@ -107,7 +107,6 @@ export const UPGRADES = {
   vest:   { ko: '방탄 조끼',     max: 8, base: 100, step: 90,  desc: l => `최대 체력 ${100 + l * 20}` },
   light:  { ko: '탐조등 밝기',   max: 5, base: 150, step: 150, desc: l => `빛 반경 ${lightR(l)} (빛 안의 좀비는 느려지고 더 아파해요)` },
   armor:  { ko: '발전기 보강',   max: 5, base: 120, step: 120, desc: l => `발전기 체력 ${300 + l * 150}` },
-  turret: { ko: '자동 포탑',     max: 4, base: 250, step: 250, desc: l => `탐조등 둘레 포탑 ${l}대` },
   boots:  { ko: '운동화',         max: 3, base: 120, step: 140, desc: l => `이동 속도 +${l * 8}%, 구르기 쿨타임 -${l * 10}%` },
   nade:   { ko: '수류탄 주머니', max: 4, base: 150, step: 150, desc: l => `밤마다 수류탄 ${2 + l}개` },
 };
@@ -134,16 +133,43 @@ export const PERKS = {
   nade:    { ko: '수류탄 보급', desc: '수류탄 +2개, 폭발 범위 +20%', max: 3 },
 };
 
+// ---------- 기지 설치물 (낮에 짓기) ----------
+// 한 칸에 하나. 밤에 좀비가 부수면 사라지고, 아침에 기술자가 고쳐요.
+export const STRUCTS = {
+  barricade: { ko: '바리케이드', key: 1, cost: { scrap: 30 }, hp: 160, solid: true, desc: '좀비 길을 막아요. 좀비는 부수고 지나가려 해요.' },
+  spikes:    { ko: '가시 함정',  key: 2, cost: { scrap: 50 }, hp: 120, solid: false, desc: '밟은 좀비가 다치고 느려져요. 밟힐수록 닳아요.' },
+  turret:    { ko: '자동 포탑',  key: 3, cost: { scrap: 160, powder: 10, wire: 15 }, hp: 140, solid: true, desc: '가까운 좀비를 알아서 쏴요.' },
+  lamp:      { ko: '조명탑',     key: 4, cost: { scrap: 60, wire: 10 }, hp: 90, solid: true, desc: '주변을 밝혀요. 빛 안의 좀비는 느리고 약해져요.' },
+  mine:      { ko: '지뢰',       key: 5, cost: { scrap: 40, powder: 15 }, hp: 1, solid: false, desc: '좀비가 밟으면 크게 터져요. 한 번 쓰면 사라져요.' },
+};
+export const STRUCT_ORDER = ['barricade', 'spikes', 'turret', 'lamp', 'mine'];
+export const BUILD_R = 13;    // 탐조등에서 이 칸 수 안에만 지을 수 있어요
+export const MAX_LAMPS = 6;
+
+// ---------- 생존자 (낮에 구출) ----------
+export const ROLES = {
+  medic:    { ko: '의사',   col: '#f2f2f2', desc: '밤에 가까이 있으면 체력을 회복시켜요.' },
+  engineer: { ko: '기술자', col: '#e8a040', desc: '밤에 설치물을 고치고, 아침엔 모두 고쳐요. 건설비 -20%.' },
+  gunner:   { ko: '사수',   col: '#c8423a', desc: '탐조등 곁에서 좀비를 쏴요.' },
+  scout:    { ko: '정찰병', col: '#4ab8f0', desc: '재료를 주울 때 25% 더 얻어요.' },
+};
+export const ROLE_ORDER = ['gunner', 'medic', 'engineer', 'scout'];
+export const MAX_SURVIVORS = 8;
+export const NAMES = ['민준', '서연', '하준', '지우', '도윤', '수아', '예준', '하은', '시우', '지아', '주원', '유나', '건우', '채원', '현우', '소율', '태오', '다인', '은호', '나연'];
+
 export const OPENING = [
   { t: '정전이 된 지 사흘째.', s: '밤이 되면 도시는 완전히 어두워지고, 그들이 몰려온다.' },
   { t: '광장에 남은 낡은 탐조등 하나.', s: '빛을 보고 좀비 떼가 몰려온다. 발전기가 부서지면 끝장이다.' },
-  { t: '총을 들어라.', s: '100번의 밤을 싸워서 버텨라.' },
+  { t: '낮에는 준비한다.', s: '바리케이드와 포탑을 세우고, 도시에 남은 생존자를 구해 와라.' },
+  { t: '밤에는 싸운다.', s: '100번의 밤을 버텨라.' },
 ];
 
 export const CONTROLS_PC = [
   ['W A S D', '이동'], ['마우스', '조준 (손전등도 그쪽을 비춰요)'], ['왼쪽 클릭', '공격 / 사격 (누르고 있기)'], ['Space · Shift', '구르기 (잠깐 무적)'],
   ['오른쪽 클릭 · Q', '수류탄'], ['R', '재장전'], ['1~3 총 · 4 근접 · 휠', '무기 바꾸기'], ['Esc', '일시정지'],
+  ['낮: B', '건설 모드 (1~5 고르기 · 클릭 설치 · 오른쪽 클릭 철거)'], ['낮: E', '작업대 (총 조립)'], ['낮: N', '밤 시작하기'],
 ];
 export const CONTROLS_TOUCH = [
   ['왼쪽 조이스틱', '이동'], ['공격', '가까운 좀비 자동 조준 · 누르고 있기'], ['구르기', '잠깐 무적'], ['수류탄', '던지기'], ['무기', '무기 바꾸기'],
+  ['낮: 건설', '앞 칸에 설치 · 철거'], ['낮: 작업대', '총 조립'], ['낮: 밤 시작', '준비가 끝나면 누르기'],
 ];

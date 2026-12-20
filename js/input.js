@@ -2,7 +2,7 @@
 export const IN = { keys: {}, press: {}, mouse: false, sx: 0, sy: 0, wheel: 0, joyX: 0, joyY: 0, joyId: null, btnHeld: {}, btnPress: {}, touchMode: false };
 export function isTouch() { return IN.touchMode; }
 
-const KEYMAP = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', Space: 'dash', ShiftLeft: 'dash', ShiftRight: 'dash', KeyQ: 'nade', KeyG: 'nade', KeyR: 'reload', Escape: 'pause', KeyP: 'pause' };
+const KEYMAP = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', Space: 'dash', ShiftLeft: 'dash', ShiftRight: 'dash', KeyQ: 'nade', KeyG: 'nade', KeyR: 'reload', Escape: 'pause', KeyP: 'pause', KeyB: 'build', KeyE: 'bench', KeyN: 'night', KeyX: 'remove' };
 
 let joyAnchor = null;
 export function initInput(canvas, onAny) {
@@ -16,7 +16,7 @@ export function initInput(canvas, onAny) {
   });
   addEventListener('keyup', e => { const k = KEYMAP[e.code]; if (k) IN.keys[k] = false; });
   addEventListener('blur', () => { IN.keys = {}; IN.mouse = false; IN.press.blur = true; });
-  canvas.addEventListener('mousedown', e => { onAny?.(); IN.touchMode = false; if (e.button === 0) IN.mouse = true; if (e.button === 2) IN.press.nade = true; });
+  canvas.addEventListener('mousedown', e => { onAny?.(); IN.touchMode = false; if (e.button === 0) { IN.mouse = true; IN.press.click = true; } if (e.button === 2) IN.press.rclick = true; });
   addEventListener('mouseup', e => { if (e.button === 0) IN.mouse = false; });
   addEventListener('mousemove', e => { IN.sx = e.clientX; IN.sy = e.clientY; });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -58,12 +58,13 @@ export function touchLayout() {
   };
 }
 
-export function readInput(G, view) {
+export function readInput(G, toWorld) {
   const k = IN.keys, pr = IN.press, bp = IN.btnPress, p = G.p;
   const inp = {
     mx: (k.right ? 1 : 0) - (k.left ? 1 : 0), my: (k.down ? 1 : 0) - (k.up ? 1 : 0),
-    dash: !!(pr.dash || bp.dash), nade: !!(pr.nade || bp.nade), reload: !!pr.reload, fire: IN.mouse || !!IN.btnHeld.fire,
+    dash: !!(pr.dash || bp.dash), nade: !!(pr.nade || bp.nade || (pr.rclick && !G.build)), reload: !!pr.reload, fire: IN.mouse || !!IN.btnHeld.fire,
     pause: !!(pr.pause || bp.pause || pr.blur), blur: !!pr.blur, swap: bp.swap ? 1 : 0, wsel: null, aim: p ? p.aim : 0, px: 0, py: 0,
+    build: !!pr.build, bench: !!pr.bench, night: !!pr.night, remove: !!pr.remove, click: !!pr.click, rclick: !!pr.rclick, hold: IN.mouse,
   };
   if (IN.wheel) { inp.swap = IN.wheel > 0 ? 1 : -1; IN.wheel = 0; }
   for (let i = 1; i <= 8; i++) if (pr['w' + i]) inp.wsel = i;
@@ -71,12 +72,14 @@ export function readInput(G, view) {
     if (Math.hypot(IN.joyX, IN.joyY) > 0.2) { inp.mx = IN.joyX; inp.my = IN.joyY; }
     let best = null, bd = 150;
     if (p) for (const z of G.zs) { if (z.dead) continue; const d = Math.hypot(z.x - p.x, z.y - p.y); if (d < bd) { bd = d; best = z; } }
-    if (best) inp.aim = Math.atan2(best.y - p.y, best.x - p.x);
+    if (best && !G.build) inp.aim = Math.atan2(best.y - p.y, best.x - p.x);
     else if (inp.mx || inp.my) inp.aim = Math.atan2(inp.my, inp.mx);
     if (p) { inp.px = p.x + Math.cos(inp.aim) * 18; inp.py = p.y + Math.sin(inp.aim) * 18; }
   } else if (p) {
-    const wx = (IN.sx - view.ox) / view.s + G.cam.x, wy = (IN.sy - view.oy) / view.s + G.cam.y;
-    inp.aim = Math.atan2(wy - (p.y - 3), wx - p.x); inp.px = wx; inp.py = wy;
+    const wpt = toWorld(IN.sx, IN.sy, 0.6);
+    if (wpt) { inp.aim = Math.atan2(wpt[1] - p.y, wpt[0] - p.x); }
+    const gpt = toWorld(IN.sx, IN.sy, 0);
+    if (gpt) { inp.px = gpt[0]; inp.py = gpt[1]; }
   }
   IN.press = {}; IN.btnPress = {};
   return inp;
