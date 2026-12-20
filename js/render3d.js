@@ -1,14 +1,15 @@
-// OUTLIVE 100 — 3D 화면 (Three.js WebGPU 렌더러, 안 되면 WebGL2로 자동 전환)
-// 깜빡임 방지: 역방향 깊이 버퍼 + near 0.5 / far 260 + 같은 높이에 겹치는 면 없음(바닥 위 얇은 것은 depthWrite 끄기)
+// OUTLIVE 100 — 1인칭 3D 화면 (Three.js WebGPU 렌더러, 안 되면 WebGL2로 자동 전환)
+// 깜빡임 방지: 역방향 깊이 버퍼 + near 0.1 / far 260 + 같은 높이에 겹치는 면 없음(바닥 위 얇은 것은 depthWrite 끄기)
 import * as THREE from '../lib/three/three.webgpu.js';
 import { TILE, MAP, STRUCTS, BUILD_R, MAX_LAMPS, ROLES, LEGENDS } from './data.js';
-import { G, GEN, stat, genLightR, curW, LAMP_R } from './game.js';
+import { G, GEN, stat, genLightR, curW, LAMP_R, EYE, viewFov, aimDir } from './game.js';
+import { vm, initVM, vmResize, updateVM } from './viewmodel.js';
 import { CENTER } from './world.js';
 
 const U = 1 / TILE;                        // 픽셀 → 3D 단위 (한 칸 = 1)
 const FLOOD_H = 6.0;                       // 탐조등 빛이 나오는 높이 (탑 바닥판 바로 아래)
 const hash = (x, y, s = 0) => { let h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-const col = h => new THREE.Color(h);
+import { VB, col, shadeC } from './vox.js';
 export const view = { W: 1, H: 1, ready: false, backend: '' };
 
 let renderer, scene, camera, canvas;
@@ -28,12 +29,12 @@ export async function initRender(cv) {
   renderer.toneMappingExposure = 1.05;
   await renderer.init();
   view.backend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2';
-  window.__R = { L, M, dyn, get camera() { return camera; }, get scene() { return scene; } };
+  window.__R = { L, M, dyn, vm, get camera() { return camera; }, get scene() { return scene; } };
   scene = new THREE.Scene();
   scene.background = col('#05060c');
   scene.fog = new THREE.Fog(col('#05060c'), 22, 58);
-  camera = new THREE.PerspectiveCamera(42, 1, 0.5, 260);
-  makeMaterials(); makeLights(); makeDynamic();
+  camera = new THREE.PerspectiveCamera(75, 1, 0.1, 260);
+  makeMaterials(); makeLights(); makeDynamic(); initVM();
   resize();
   view.ready = true;
 }
@@ -43,7 +44,7 @@ export function resize() {
   view.W = W; view.H = H;
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, mobile ? 1.5 : 2));
   renderer.setSize(W, H, false);
-  camera.aspect = W / H; camera.updateProjectionMatrix();
+  camera.aspect = W / H; camera.updateProjectionMatrix(); vmResize(W / H);
 }
 
 function makeMaterials() {
@@ -89,7 +90,7 @@ function makeLights() {
   L.flood.position.set(CENTER * U, FLOOD_H, CENTER * U); L.flood.target.position.set(CENTER * U, 0, CENTER * U);
   scene.add(L.flood, L.flood.target);
   // 손전등
-  L.torch = new THREE.SpotLight(col('#fff6e0'), 0, 20, 0.5, 0.5, 1);
+  L.torch = new THREE.SpotLight(col('#fff6e0'), 0, 30, 0.42, 0.55, 1);
   scene.add(L.torch, L.torch.target);
   // 총구 불빛, 폭발 불빛, 조명탑 불빛 (개수가 바뀌면 셰이더를 다시 만들어서 미리 정해 둠)
   L.muzzle = new THREE.PointLight(col('#ffcf7a'), 0, 8, 1.2); scene.add(L.muzzle);
@@ -98,39 +99,6 @@ function makeLights() {
 }
 
 // ---------- 정적인 도시 (지도 바뀔 때 한 번 만들기) ----------
-class VB {
-  constructor() { this.p = []; this.n = []; this.c = []; this.uv = []; this.groups = []; }
-  quad(a, b, c2, d, n, color, uvs) {
-    for (const v of [a, b, c2, a, c2, d]) { this.p.push(v[0], v[1], v[2]); this.n.push(n[0], n[1], n[2]); this.c.push(color.r, color.g, color.b); }
-    const u = uvs || [[0, 0], [1, 0], [1, 1], [0, 1]];
-    for (const k of [0, 1, 2, 0, 2, 3]) this.uv.push(u[k][0], u[k][1]);
-  }
-  // 바닥 중심(cx, y0, cz), 크기(sx, sy, sz), Y축 회전 ry. noBottom: 바닥면 생략
-  box(cx, y0, cz, sx, sy, sz, color, ry = 0, opt = {}) {
-    const c = typeof color === 'string' ? col(color) : color;
-    const cs = Math.cos(ry), sn = Math.sin(ry);
-    const P = (x, y, z) => [cx + x * cs + z * sn, y0 + y, cz - x * sn + z * cs];
-    const N = (x, y, z) => [x * cs + z * sn, y, -x * sn + z * cs];
-    const hx = sx / 2, hz = sz / 2;
-    const top = opt.top ? opt.top : shadeC(c, 0.08), side = c, side2 = shadeC(c, -0.1);
-    this.quad(P(-hx, sy, hz), P(hx, sy, hz), P(hx, sy, -hz), P(-hx, sy, -hz), N(0, 1, 0), top);
-    this.quad(P(-hx, 0, hz), P(hx, 0, hz), P(hx, sy, hz), P(-hx, sy, hz), N(0, 0, 1), side);
-    this.quad(P(hx, 0, -hz), P(-hx, 0, -hz), P(-hx, sy, -hz), P(hx, sy, -hz), N(0, 0, -1), side2);
-    this.quad(P(hx, 0, hz), P(hx, 0, -hz), P(hx, sy, -hz), P(hx, sy, hz), N(1, 0, 0), side2);
-    this.quad(P(-hx, 0, -hz), P(-hx, 0, hz), P(-hx, sy, hz), P(-hx, sy, -hz), N(-1, 0, 0), side);
-    if (!opt.noBottom) this.quad(P(-hx, 0, -hz), P(hx, 0, -hz), P(hx, 0, hz), P(-hx, 0, hz), N(0, -1, 0), shadeC(c, -0.3));
-  }
-  geometry() {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.computeBoundingSphere();
-    return g;
-  }
-}
-function shadeC(c, f) { const o = c.clone(); return f >= 0 ? o.lerp(new THREE.Color(1, 1, 1), f) : o.multiplyScalar(1 + f); }
 function mesh(geo, mat, shadow = true) { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; m.receiveShadow = true; return m; }
 // WebGPU는 크기 0인 버퍼를 못 만들어요: 빈 묶음은 아예 넣지 않기
 function addVB(group, vb, mat, shadow = true) { if (vb.p.length) group.add(mesh(vb.geometry(), mat, shadow)); }
@@ -298,8 +266,8 @@ function makeDynamic() {
   dyn.beam.position.set(CENTER * U, 6.45, CENTER * U); dyn.beam.renderOrder = 2; scene.add(dyn.beam);
   // 구출할 생존자 신호 빛기둥
   dyn.beacon = inst(new THREE.CylinderGeometry(0.35, 0.35, 1, 12, 1, true).translate(0, 0.5, 0), M.add, 4);
-  // 플레이어 무기
-  dyn.weapon = new THREE.Group(); scene.add(dyn.weapon); dyn.weaponKey = '';
+  // 동물 (상자 여러 개를 하나씩 맞춰 그림)
+  dyn.ab = inst(box(1, 1, 1), M.char, 2600, true);
   // 건설 미리보기
   dyn.ghost = new THREE.Mesh(box(0.96, 1, 0.96, 0, 0.5, 0), new THREE.MeshBasicMaterial({ color: col('#7fe07a'), transparent: true, opacity: 0.35, depthWrite: false }));
   dyn.ghost.visible = false; scene.add(dyn.ghost);
@@ -386,14 +354,16 @@ export function render() {
   ci = 0;
   drawActors(night);
   for (const k of PARTS) { dyn.c[k].count = ci; dyn.c[k].instanceMatrix.needsUpdate = true; dyn.c[k].instanceColor.needsUpdate = true; }
-  drawWeapon();
+  drawAnimals();
   drawShots(); drawParts(); drawItems(); drawDecals(); drawStructsDyn(night); drawGenerator(night, G.genHp > 0 ? 1 : 0); drawBuild();
   renderer.render(scene, camera);
+  // 손에 든 총: 깊이만 지우고 위에 그려서 벽을 뚫고 들어가지 않게
+  if (updateVM(night)) { renderer.autoClearColor = false; renderer.render(vm.scene, vm.cam); renderer.autoClearColor = true; }
 }
 function hideDynamic() {
   for (const k of PARTS) dyn.c[k].count = 0;
-  for (const m of [dyn.bul, dyn.par, dyn.item, dyn.decal, dyn.glowS, dyn.ring, dyn.beacon, dyn.turret, dyn.turretGun]) m.count = 0;
-  dyn.weapon.visible = false; dyn.ghost.visible = false; dyn.buildRing.visible = false;
+  for (const m of [dyn.bul, dyn.par, dyn.item, dyn.decal, dyn.glowS, dyn.ring, dyn.beacon, dyn.turret, dyn.turretGun, dyn.ab]) m.count = 0;
+  dyn.ghost.visible = false; dyn.buildRing.visible = false;
   L.torch.intensity = 0; L.muzzle.intensity = 0; for (const l of L.booms) l.intensity = 0;
   const structs = G.run?.structs || []; let li = 0;
   for (const l of L.lamps) l.intensity = 0;
@@ -421,34 +391,34 @@ function setAtmosphere(n, title) {
   dyn.beam.scale.set(r * 0.98, 6.45, r * 0.98);
   dyn.beam.material.opacity = 0.05 * n;
 }
+const _fw = new THREE.Vector3(), _look = new THREE.Vector3();
 function updateCamera(dt) {
-  const p = G.p, aspect = view.W / view.H;
-  const dist = aspect < 1 ? 1.45 : aspect < 1.4 ? 1.15 : 1;
-  const px = p.x * U, pz = p.y * U, la = G.build ? 0 : 2.2;
-  const tx = px + Math.cos(p.aim) * la, tz = pz + Math.sin(p.aim) * la;
-  const k = Math.min(1, dt * 5);
-  camLook.x += (tx - camLook.x) * k; camLook.z += (tz - camLook.z) * k; camLook.y = 0.4;
-  camPos.set(camLook.x, 21 * dist, camLook.z + 13.5 * dist);
-  const sh = (G.shake || 0) * 0.035;
-  camera.position.set(camPos.x + (Math.random() - 0.5) * sh, camPos.y + (Math.random() - 0.5) * sh, camPos.z + (Math.random() - 0.5) * sh);
-  camera.lookAt(camLook);
+  const p = G.p, fov = viewFov();
+  if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  const bob = (p.moveK || 0) * (1 - p.adsK * 0.8);
+  const ey = p.dead ? 0.3 : EYE * U + Math.abs(Math.sin(p.bob)) * 0.045 * bob - (p.roll > 0 ? 0.3 : 0);
+  camera.position.set(p.x * U, ey, p.y * U);
+  const [dx, dy, dh] = aimDir(p);
+  _look.set(p.x * U + dx, ey + dh, p.y * U + dy); camera.lookAt(_look);
+  const sh = (G.shake || 0) * 0.0035 * (1 - p.adsK * 0.6);
+  if (sh) { camera.rotateX((Math.random() - 0.5) * sh); camera.rotateY((Math.random() - 0.5) * sh); }
+  if (p.dead) camera.rotateZ(0.6);
+  camera.updateMatrixWorld(); camera.getWorldDirection(_fw);
+  camLook.set(p.x * U, 0, p.y * U);
   // 해: 플레이어 따라 그림자 범위 이동
   L.sun.position.set(camLook.x + 18, 34, camLook.z + 10); L.sun.target.position.set(camLook.x, 0, camLook.z);
 }
 
 function drawActors(night) {
-  const p = G.p, w = curW();
-  // 플레이어
-  const pose = p.dead ? null : w.melee ? (p.swing > 0 ? 'swing' : 'arms') : 'aim';
-  drawChar(p.x * U, p.y * U, p.aim, PAL.player, { walk: p.anim * 1.6, moving: p.frame > 0, pose, lying: p.dead, flash: p.hurtT > 0.15, swingA: p.swing > 0 ? (p.swing / 0.16 - 0.5) * 2.2 : 0, shirt: '#5f7a3a', y: p.roll > 0 ? 0.05 : 0 });
-  // 손전등 (밤): 조준 방향
-  const px = p.x * U, pz = p.y * U;
-  L.torch.position.set(px + Math.cos(p.aim) * 0.3, 1.5, pz + Math.sin(p.aim) * 0.3);
-  L.torch.target.position.set(px + Math.cos(p.aim) * 9, 0, pz + Math.sin(p.aim) * 9);
-  L.torch.intensity = p.dead ? 0 : 60 * Math.max(0, night - 0.2);
+  const p = G.p;
+  // 손전등 (밤): 보는 방향 (위아래 포함)
+  const [dx, dy, dh] = aimDir(p), cp = camera.position;
+  L.torch.position.set(cp.x - Math.sin(p.yaw) * 0.18, cp.y - 0.15, cp.z + Math.cos(p.yaw) * 0.18);
+  L.torch.target.position.set(cp.x + dx * 10, cp.y + dh * 10, cp.z + dy * 10);
+  L.torch.intensity = p.dead ? 0 : 70 * Math.max(0, night - 0.2);
   // 총구 불빛
   const fl = G.flashes.length ? G.flashes[G.flashes.length - 1] : null;
-  if (fl) { L.muzzle.position.set(fl.x * U, 1.0, fl.y * U); L.muzzle.intensity = 6 + night * 10; } else L.muzzle.intensity *= 0.5;
+  if (fl) { L.muzzle.position.set(fl.x * U, (fl.h ?? 14) * U, fl.y * U); L.muzzle.intensity = (fl.mine ? 4 : 6) + night * 10; L.muzzle.color.set(fl.laser ? '#6af0ff' : '#ffcf7a'); } else L.muzzle.intensity *= 0.5;
   // 생존자
   for (const a of G.allies) {
     const role = a.s.role, sk = SKINS[a.s.id % SKINS.length];
@@ -459,6 +429,7 @@ function drawActors(night) {
   }
   // 좀비
   for (const z of G.zs) {
+    if (z.animal) continue;
     const pal = palOf(z.type);
     drawChar(z.x * U, z.y * U, z.face2 ?? Math.atan2(G.p.y - z.y, G.p.x - z.x), pal, { walk: z.anim * 1.4, moving: z.frame > 0, pose: z.atk > 0 ? 'swing' : 'zombie', swingA: z.atk > 0 ? -1 : 0, sc: (z.sc || 1) * (z.type === 'fat' ? 1.1 : 1), flash: z.flash > 0, zombie: true, lean: 0.12 });
   }
@@ -468,7 +439,7 @@ function drawActors(night) {
   // 쓰러진 좀비·생존자
   let n = 0;
   for (let i = G.parts.length - 1; i >= 0 && n < 50; i--) {
-    const q = G.parts[i]; if (!q.corpse) continue; n++;
+    const q = G.parts[i]; if (!q.corpse || q.animal) continue; n++;
     const pal = q.type === 'ally' ? PAL.player : palOf(q.type);
     drawChar(q.x * U, q.y * U, q.face || 0, pal, { lying: true, sc: q.sc || 1, sink: q.t < 1.5 ? (1.5 - q.t) * 0.2 : 0, shirt: q.type === 'ally' ? ROLE_PAL[q.role] : undefined, eye: '#2a2a20' });
   }
@@ -478,40 +449,85 @@ function drawActors(night) {
   dyn.beacon.count = b; dyn.beacon.instanceMatrix.needsUpdate = true; dyn.beacon.instanceColor.needsUpdate = true;
 }
 
-// 플레이어 손에 든 무기 모델
-function drawWeapon() {
-  const p = G.p, run = G.run, w = curW();
-  const key = run.wpn === 'm' ? 'm:' + run.melee : JSON.stringify(run.guns[run.wpn]);
-  if (key !== dyn.weaponKey) {
-    dyn.weaponKey = key;
-    for (const c of [...dyn.weapon.children]) { dyn.weapon.remove(c); c.geometry.dispose(); }
-    const v = new VB(), gold = w.legend ? '#ffd84a' : null;
-    if (w.melee) {
-      if (w.id === 'bat') { v.box(0, -0.05, 0.1, 0.06, 0.06, 0.25, '#4a3020'); v.box(0, -0.06, 0.55, 0.1, 0.1, 0.55, '#b88a50'); }
-      else if (w.id === 'axe') { v.box(0, -0.05, 0.3, 0.06, 0.06, 0.7, '#6a4a2a'); v.box(0, -0.12, 0.62, 0.05, 0.28, 0.2, '#c8303a'); }
-      else { v.box(0, -0.08, 0.15, 0.18, 0.18, 0.3, '#e8a040'); v.box(0, -0.06, 0.55, 0.05, 0.12, 0.55, '#c0c0c8'); }
-    } else {
-      const len = Math.max(0.35, w.len / 16 * 0.75), bc = { pistol: '#3a3a42', smg: '#2a2a30', shotgun: '#5a3a24', rifle: '#3f4a2a', launcher: '#4a5a3a', flamer: '#8a2a2a', gatling: '#3a3a42' }[w.body] || '#3a3a42';
-      v.box(0, -0.06, 0.05, 0.11, 0.13, len * 0.55, bc);
-      v.box(0, -0.16, -0.02, 0.07, 0.14, 0.08, '#2a2a30');
-      const bl = len * 0.6;
-      if (run.guns[run.wpn]?.barrel === 'twin') { v.box(-0.035, -0.02, len * 0.32 + bl / 2, 0.05, 0.05, bl, gold || '#55555e'); v.box(0.035, -0.02, len * 0.32 + bl / 2, 0.05, 0.05, bl, gold || '#55555e'); }
-      else v.box(0, -0.02, len * 0.32 + bl / 2, w.body === 'launcher' ? 0.12 : 0.06, w.body === 'launcher' ? 0.12 : 0.06, bl, gold || '#55555e');
-      if (w.body === 'gatling') for (let i = 0; i < 4; i++) v.box(Math.cos(i * 1.57) * 0.05, -0.02 + Math.sin(i * 1.57) * 0.05, len * 0.32 + bl / 2, 0.035, 0.035, bl, '#6a6a72');
-      if (w.body === 'flamer') v.box(0, -0.2, 0.15, 0.14, 0.14, 0.2, '#c8a030');
-      if (gold) v.box(0, 0.02, 0.05, 0.12, 0.03, len * 0.5, '#ffd84a');
-    }
-    const m = new THREE.Mesh(v.geometry(), M.vox); m.castShadow = true; dyn.weapon.add(m);
+// ---------- 동물 ----------
+// 부품: 피벗(x,y,z) 크기(sx,sy,sz) 색('' = 몸 색). o: 피벗→상자 가운데, leg: 걸을 때 흔들기(±1), rx: 기울기, f: 'h' 머리(풀 뜯기), 't' 꼬리(흔들기), 'e' 귀(쫑긋)
+const A = (x, y, z, sx, sy, sz, c = '', q = {}) => ({ p: [x, y, z], s: [sx, sy, sz], c, o: q.o || [0, 0, 0], leg: q.leg || 0, rx: q.rx || 0, f: q.f || '' });
+const sym = (fn) => [fn(-1), fn(1)];
+const AN = {
+  rabbit: { col: '#cfc6b4', head: [0, 0.26, 0.12], graze: 0.7, parts: [
+    A(0, .17, -.02, .24, .2, .3), A(0, .19, -.12, .27, .22, .17), A(0, .09, 0, .18, .05, .26, '#ece6da'),
+    ...sym(s => A(s * .1, .14, -.1, .06, .13, .13, '#bdb3a0', { o: [0, -.04, 0], leg: s })), ...sym(s => A(s * .09, .03, -.05, .06, .04, .14, '#bdb3a0', { leg: s })),
+    ...sym(s => A(s * .06, .13, .1, .045, .12, .05, '', { o: [0, -.05, 0], leg: -s })),
+    A(0, .25, -.21, .1, .1, .08, '#f6f4ee', { f: 't' }),
+    A(0, .31, .19, .17, .16, .17, '', { f: 'h' }), A(0, .28, .25, .15, .08, .08, '#ece6da', { f: 'h' }), A(0, .305, .292, .04, .03, .012, '#d88a8a', { f: 'h' }),
+    ...sym(s => A(s * .075, .34, .22, .025, .035, .035, '#151515', { f: 'h' })),
+    ...sym(s => A(s * .045, .38, .16, .045, .2, .035, '', { o: [0, .1, 0], rx: -.3, f: 'he' })), ...sym(s => A(s * .045, .385, .178, .026, .15, .006, '#e8a8a8', { o: [0, .09, 0], rx: -.3, f: 'he' })),
+  ] },
+  deer: { col: '#a8743c', head: [0, 1.2, .42], graze: 1.05, parts: [
+    A(0, .78, 0, .38, .42, .9), A(0, .8, .34, .37, .46, .3), A(0, .82, -.36, .37, .42, .26), A(0, .565, 0, .3, .05, .8, '#e0c8a4'), A(0, .99, -.02, .14, .025, .85, '#7a5028'),
+    ...sym(s => A(s * .13, .82, .34, .085, .8, .09, '', { o: [0, -.4, 0], leg: s })), ...sym(s => A(s * .13, .82, .34, .1, .08, .11, '#2a1e16', { o: [0, -.78, 0], leg: s })),
+    ...sym(s => A(s * .13, .84, -.36, .095, .82, .1, '', { o: [0, -.41, 0], leg: -s })), ...sym(s => A(s * .13, .84, -.36, .1, .08, .11, '#2a1e16', { o: [0, -.8, 0], leg: -s })),
+    A(0, .98, -.48, .12, .16, .05, '#f4f2ec', { rx: .35, f: 't' }), A(0, 1.0, -.5, .08, .06, .02, '#5a3a1e', { rx: .35, f: 't' }),
+    A(0, 1.1, .42, .17, .52, .19, '', { o: [0, .24, 0], rx: .5, f: 'h' }), A(0, 1.15, .5, .1, .3, .08, '#e0c8a4', { o: [0, .12, .06], rx: .5, f: 'h' }),
+    A(0, 1.48, .62, .21, .21, .28, '', { f: 'h' }), A(0, 1.44, .8, .15, .14, .14, '', { f: 'h' }), A(0, 1.46, .875, .09, .07, .02, '#2a1a14', { f: 'h' }), A(0, 1.42, .76, .13, .05, .14, '#e0c8a4', { f: 'h' }),
+    ...sym(s => A(s * .106, 1.56, .68, .012, .045, .055, '#111', { f: 'h' })),
+    ...sym(s => A(s * .14, 1.62, .56, .17, .055, .07, '', { f: 'he' })), ...sym(s => A(s * .14, 1.62, .575, .12, .035, .01, '#e8c8a8', { f: 'he' })),
+    ...sym(s => A(s * .06, 1.66, .56, .035, .34, .035, '#d8c8a8', { o: [0, .17, 0], rx: -.25, f: 'h' })),
+    ...sym(s => A(s * .07, 1.76, .5, .028, .16, .028, '#d8c8a8', { o: [0, .08, 0], rx: .55, f: 'h' })),
+    ...sym(s => A(s * .15, 1.86, .48, .17, .03, .03, '#d8c8a8', { f: 'h' })), ...sym(s => A(s * .2, 1.86, .48, .028, .14, .028, '#d8c8a8', { o: [0, .07, 0], rx: -.2, f: 'h' })),
+    ...sym(s => A(s * .06, 1.96, .48, .028, .13, .028, '#d8c8a8', { o: [0, .06, 0], rx: -.5, f: 'h' })),
+  ] },
+  boar: { col: '#5a4030', head: [0, .6, .42], graze: 0.45, parts: [
+    A(0, .55, 0, .5, .5, .9), A(0, .58, .22, .55, .56, .36), A(0, .31, -.1, .42, .05, .7, '#4a3426'),
+    ...[.35, .25, .15, .05, -.05, -.15, -.25].map((z, k) => A(0, .82 - k * .02, z, .07, .13 - k * .01, .07, '#2e2018', { rx: -.4 })),
+    ...sym(s => A(s * .15, .32, .3, .11, .32, .11, '', { o: [0, -.16, 0], leg: s })), ...sym(s => A(s * .15, .32, .3, .12, .06, .12, '#1e1612', { o: [0, -.3, 0], leg: s })),
+    ...sym(s => A(s * .15, .32, -.3, .12, .32, .12, '', { o: [0, -.16, 0], leg: -s })), ...sym(s => A(s * .15, .32, -.3, .12, .06, .12, '#1e1612', { o: [0, -.3, 0], leg: -s })),
+    A(0, .62, -.46, .035, .17, .035, '', { o: [0, -.08, 0], rx: .3, f: 't' }), A(0, .62, -.46, .06, .06, .05, '#2e2018', { o: [0, -.17, -.03], rx: .3, f: 't' }),
+    A(0, .52, .52, .4, .38, .34, '', { f: 'h' }), A(0, .47, .72, .3, .28, .2, '', { f: 'h' }), A(0, .45, .84, .2, .16, .04, '#c89080', { f: 'h' }),
+    ...sym(s => A(s * .04, .47, .862, .032, .032, .008, '#3a1a14', { f: 'h' })), ...sym(s => A(s * .11, .37, .78, .035, .14, .035, '#f2efe6', { o: [0, .07, 0], rx: -.35, f: 'h' })),
+    ...sym(s => A(s * .155, .62, .62, .02, .035, .045, '#100a08', { f: 'h' })), ...sym(s => A(s * .15, .74, .45, .09, .13, .05, '', { o: [0, .05, 0], rx: -.35, f: 'he' })),
+  ] },
+  wolf: { col: '#6a6a72', head: [0, .9, .42], graze: 0.5, parts: [
+    A(0, .6, -.05, .3, .32, .75), A(0, .58, .27, .38, .44, .32), A(0, .37, .3, .28, .1, .26, '#b8b8c0'), A(0, .765, -.05, .2, .025, .65, '#45454c'), A(0, .445, -.05, .24, .04, .6, '#a8a8b0'),
+    ...sym(s => A(s * .1, .6, .3, .075, .6, .08, '', { o: [0, -.3, 0], leg: s })), ...sym(s => A(s * .1, .6, .3, .085, .05, .1, '#4a4a52', { o: [0, -.58, .01], leg: s })),
+    ...sym(s => A(s * .1, .62, -.32, .085, .62, .09, '', { o: [0, -.31, 0], leg: -s })), ...sym(s => A(s * .1, .62, -.32, .085, .05, .1, '#4a4a52', { o: [0, -.6, .01], leg: -s })),
+    A(0, .72, -.42, .1, .1, .42, '', { o: [0, 0, -.2], rx: -.55, f: 't' }), A(0, .72, -.42, .085, .085, .1, '#d8d8dc', { o: [0, 0, -.43], rx: -.55, f: 't' }),
+    A(0, .82, .52, .26, .26, .26, '', { f: 'h' }), A(0, .78, .47, .34, .22, .14, '#7a7a82', { f: 'h' }), A(0, .8, .72, .13, .11, .2, '', { f: 'h' }), A(0, .855, .72, .11, .02, .18, '#45454c', { f: 'h' }),
+    A(0, .85, .823, .05, .04, .03, '#101010', { f: 'h' }), A(0, .77, .68, .11, .04, .16, '#c8c8d0', { f: 'h' }),
+    ...sym(s => A(s * .07, .92, .646, .045, .025, .01, '#ffd84a', { f: 'h' })), ...sym(s => A(s * .07, .925, .652, .015, .02, .004, '#101010', { f: 'h' })),
+    ...sym(s => A(s * .08, 1.06, .48, .07, .15, .05, '', { o: [0, .07, 0], f: 'he' })), ...sym(s => A(s * .08, 1.065, .505, .04, .11, .008, '#3a3036', { o: [0, .06, 0], f: 'he' })),
+  ] },
+};
+const _mr = new THREE.Matrix4(), _mp = new THREE.Matrix4(), _mt = new THREE.Matrix4(), _ms = new THREE.Matrix4(), _ma = new THREE.Matrix4(), _mh = new THREE.Matrix4(), _my = new THREE.Matrix4(), _c2 = new THREE.Color();
+function drawAnimal(m, i, type, x, z, ang, o) {
+  const D = AN[type], hop = type === 'rabbit' && o.moving ? Math.abs(Math.sin(o.walk)) * 0.12 : 0, t = G.t + (o.seed || 0);
+  _e.set(o.dead ? 0 : (o.lean || 0), Math.PI / 2 - ang, o.dead ? Math.PI / 2 : 0, 'YXZ'); _q.setFromEuler(_e);
+  const lie = { rabbit: 0.13, deer: 0.2, boar: 0.27, wolf: 0.17 }[type];
+  _mr.compose(_v.set(x, (o.dead ? lie - (o.sink || 0) : 0) + hop, z), _q, _s.set(1, 1, 1));
+  // 머리: 풀 뜯기(숙이기) · 걸을 때 끄덕 · 숨쉬기
+  const hx = o.dead ? 0.3 : o.graze ? D.graze * (0.8 + 0.2 * Math.sin(t * 5)) : o.moving ? Math.sin(o.walk * 2) * 0.06 : Math.sin(t * 1.3) * 0.04 - (o.alert ? 0.15 : 0);
+  const hp = D.head; _mh.makeTranslation(hp[0], hp[1], hp[2]).multiply(_ma.makeRotationX(hx)).multiply(_mt.makeTranslation(-hp[0], -hp[1], -hp[2]));
+  const wag = o.dead ? 0 : Math.sin(t * (type === 'wolf' && o.moving ? 9 : 3)) * (type === 'rabbit' ? 0.15 : 0.35), ear = Math.sin(t * 0.7) > 0.93 ? Math.sin(t * 40) * 0.25 : 0;
+  for (const P of D.parts) {
+    if (i >= 2600) return i;
+    const sw = P.leg ? P.leg * Math.sin(o.walk) * (o.moving ? 0.6 : 0) : 0;
+    _m.copy(_mr);
+    if (P.f.includes('h')) _m.multiply(_mh);
+    _m.multiply(_mp.makeTranslation(P.p[0], P.p[1], P.p[2]));
+    if (P.f.includes('t')) _m.multiply(_my.makeRotationY(wag));
+    _m.multiply(_ma.makeRotationX(P.rx + sw + (P.f.includes('e') ? ear : 0)));
+    _m.multiply(_mt.makeTranslation(P.o[0], P.o[1], P.o[2])).multiply(_ms.makeScale(P.s[0], P.s[1], P.s[2]));
+    m.setMatrixAt(i, _m);
+    m.setColorAt(i, o.flash ? _c.set('#ffffff') : _c.set(P.c || D.col).lerp(_c2.set('#000000'), o.dead ? 0.25 : 0)); i++;
   }
-  dyn.weapon.visible = !p.dead;
-  const { o: P } = dyn.rig;
-  // 오른손 위치 (방금 그린 플레이어 뼈대 0번 기준)
-  const a = p.aim, px = p.x * U, pz = p.y * U;
-  const sw = w.melee && p.swing > 0 ? (p.swing / 0.16 - 0.5) * 2.2 : 0;
-  const K = CHAR_SC; dyn.weapon.scale.setScalar(K);
-  dyn.weapon.position.set(px + Math.cos(a) * 0.42 * K + Math.cos(a + Math.PI / 2) * 0.12 * K, 0.76 * K, pz + Math.sin(a) * 0.42 * K + Math.sin(a + Math.PI / 2) * 0.12 * K);
-  dyn.weapon.rotation.set(0, Math.PI / 2 - a + sw, 0, 'YXZ');
-  if (p.recoil) dyn.weapon.position.addScaledVector(new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), -p.recoil * 0.02);
+  return i;
+}
+function drawAnimals() {
+  const m = dyn.ab; let i = 0;
+  for (const z of G.zs) if (z.animal) i = drawAnimal(m, i, z.type, z.x * U, z.y * U, z.face2 || 0, { walk: z.anim, moving: z.frame > 0, flash: z.flash > 0, lean: z.mode === 'wind' ? -0.15 : 0, graze: z.graze && z.frame === 0 && !(z.scare > z.t), alert: z.scare > z.t, seed: z.x * 0.37 });
+  let n = 0;
+  for (let k = G.parts.length - 1; k >= 0 && n < 30; k--) { const q = G.parts[k]; if (!q.corpse || !q.animal) continue; n++; i = drawAnimal(m, i, q.type, q.x * U, q.y * U, q.face || 0, { dead: true, sink: q.t < 1.5 ? (1.5 - q.t) * 0.2 : 0 }); }
+  done(m, i);
 }
 
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
@@ -522,18 +538,27 @@ function drawShots() {
   const m = dyn.bul; let i = 0; const max = 900;
   for (const b of G.bullets) {
     if (i >= max) break;
-    const a = Math.atan2(b.vy, b.vx), sp = Math.hypot(b.vx, b.vy);
-    if (b.flame) { const k = Math.max(0.2, 1 - b.life * 2); put(m, i, b.x * U, 0.7, b.y * U, 0.25 + k * 0.5, 0.25 + k * 0.5, 0.25 + k * 0.5, G.t * 9 + i); m.setColorAt(i++, _c.set(k > 0.6 ? '#ff6a2a' : '#ffd060')); continue; }
-    const len = Math.min(0.9, sp / 900), th = b.blast ? 0.18 : b.crit ? 0.09 : 0.065;
-    put(m, i, b.x * U, 0.75, b.y * U, th, th, b.blast ? 0.35 : len, Math.PI / 2 - a);
+    const a = Math.atan2(b.vy, b.vx), hs = Math.hypot(b.vx, b.vy), pt = Math.atan2(b.vh || 0, hs), sp = Math.hypot(hs, b.vh || 0);
+    // 내 총알은 눈에서 나가지만, 처음 잠깐은 총구에서 나오는 것처럼 보이게
+    const k = b.vo ? Math.max(0, 1 - (b.age || 0) / 0.07) : 0;
+    const x = b.x + (b.vo ? b.vo[0] * k : 0), y = b.y + (b.vo ? b.vo[1] * k : 0), h = b.h + (b.vo ? b.vo[2] * k : 0);
+    const len = Math.min(1.1, sp / 800), th = b.crit ? 0.05 : 0.035;
+    put(m, i, x * U, h * U, y * U, th, th, len, Math.PI / 2 - a, -pt);
     m.setColorAt(i++, _c.set(b.col || (b.crit ? '#fff2a0' : '#ffe9a0')));
   }
-  for (const e of G.eshots) { if (i >= max) break; put(m, i, e.x * U, 0.6, e.y * U, 0.22, 0.22, 0.22, G.t * 5); m.setColorAt(i++, _c.set('#8ad060')); }
-  for (const nd of G.nadesL) { if (i >= max) break; const k = 1 - nd.t / 0.9; put(m, i, nd.x * U, 0.5 + Math.sin(Math.min(1, k) * Math.PI) * 1.6, nd.y * U, 0.2, 0.22, 0.2, G.t * 10, G.t * 7); m.setColorAt(i++, _c.set('#4a6a3a')); }
+  for (const q of G.parts) {
+    if (!q.beam || i >= max) continue;
+    const x1 = q.x * U, y1 = q.h * U, z1 = q.y * U, x2 = q.x2 * U, y2 = q.h2 * U, z2 = q.y2 * U;
+    const hd = Math.hypot(x2 - x1, z2 - z1), d = Math.hypot(hd, y2 - y1), f = Math.max(0, q.t / q.t0), th = q.th * 0.03 * (0.3 + 0.7 * f);
+    put(m, i, (x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2, th, th, d, Math.PI / 2 - Math.atan2(z2 - z1, x2 - x1), -Math.atan2(y2 - y1, hd));
+    m.setColorAt(i++, _c.set(q.col).multiplyScalar(0.5 + 0.8 * f));
+  }
+  for (const e of G.eshots) { if (i >= max) break; put(m, i, e.x * U, 0.85, e.y * U, 0.22, 0.22, 0.22, G.t * 5); m.setColorAt(i++, _c.set('#8ad060')); }
+  for (const nd of G.nadesL) { if (i >= max) break; const k = 1 - nd.t / 0.9; put(m, i, nd.x * U, 0.4 + Math.sin(Math.min(1, k) * Math.PI) * 1.4 + (1 - k) * 0.9, nd.y * U, 0.16, 0.18, 0.16, G.t * 10, G.t * 7); m.setColorAt(i++, _c.set('#4a6a3a')); }
   for (const q of G.parts) {
     if (!q.bolt || i >= max) continue;
     const x1 = q.x * U, z1 = q.y * U, x2 = q.x2 * U, z2 = q.y2 * U, d = Math.hypot(x2 - x1, z2 - z1);
-    put(m, i, (x1 + x2) / 2, 0.8, (z1 + z2) / 2, 0.06, 0.06, d, Math.PI / 2 - Math.atan2(z2 - z1, x2 - x1)); m.setColorAt(i++, _c.set('#a0e8ff'));
+    put(m, i, (x1 + x2) / 2, 1.0, (z1 + z2) / 2, 0.05, 0.05, d, Math.PI / 2 - Math.atan2(z2 - z1, x2 - x1)); m.setColorAt(i++, _c.set('#a0e8ff'));
   }
   done(m, i);
 }
@@ -542,13 +567,13 @@ function drawParts() {
   const gl = dyn.glowS; let g = 0;
   const rg = dyn.ring; let r = 0;
   for (const q of G.parts) {
-    if (q.corpse || q.bolt) continue;
+    if (q.corpse || q.bolt || q.beam) continue;
     if (q.boom) { if (g < 24) { const k = 1 - q.t / 0.35, R = q.r * U * (0.4 + k * 0.8); put(gl, g, q.x * U, 0.4, q.y * U, R, R * 0.7, R); gl.setColorAt(g++, _c.set(k < 0.4 ? '#ffe08a' : '#ff6a2a').multiplyScalar(1 - k * 0.8)); } continue; }
     if (q.ring) { if (r < 8) { const k = 1 - q.t / 0.7, R = (q.r + k * 60) * U; put(rg, r, q.x * U, 0.08, q.y * U, R, 1, R); rg.setColorAt(r++, _c.set('#c8b8ff').multiplyScalar(1 - k)); } continue; }
     if (i >= 1400) continue;
     q.t0 ??= q.t; const k = 1 - q.t / q.t0;
-    const h = (q.h !== undefined ? q.h * U : 0.6) + Math.sin(k * Math.PI) * 0.5 - (q.shell ? k * 0.5 : 0);
-    const s = q.shell ? 0.06 : q.fr === 1 ? 0.12 : 0.1;
+    const h = (q.h !== undefined ? q.h * U : 0.6) + (q.shell ? 0.25 * Math.sin(k * Math.PI) - k * k * 1.4 : Math.sin(k * Math.PI) * 0.35);
+    const s = q.shell ? 0.035 : q.fr === 1 ? 0.1 : 0.07;
     put(m, i, q.x * U, Math.max(0.03, h), q.y * U, s, s, s, k * 6);
     m.setColorAt(i++, _c.set(q.col || '#fff'));
   }
@@ -558,12 +583,12 @@ function drawParts() {
   L.booms.forEach((l, k) => { const b = G.booms[G.booms.length - 1 - k]; if (b) { l.position.set(b.x * U, 1.2, b.y * U); l.intensity = 40 * (b.t / 0.35); } else l.intensity = 0; });
   done(m, i); done(gl, g); done(rg, r);
 }
-const ITEM_COL = { scrap: '#c8c8d0', powder: '#e8a040', wire: '#4ab8f0', crystal: '#c070ff', med: '#ff5a5a', nade: '#6a8a4a' };
+const ITEM_COL = { scrap: '#c8c8d0', powder: '#e8a040', wire: '#4ab8f0', crystal: '#c070ff', med: '#ff5a5a', nade: '#6a8a4a', meat: '#c4544a', hide: '#c08a5a' };
 function drawItems() {
   const m = dyn.item; let i = 0;
   for (const it of G.items) {
     if (i >= 400) break;
-    const bob = Math.sin(G.t * 4 + it.x) * 0.06, s = it.res === 'crystal' ? 1.3 : it.res === 'med' || it.res === 'nade' ? 1.4 : 0.8 + Math.min(0.5, (it.v || 1) * 0.04);
+    const bob = Math.sin(G.t * 4 + it.x) * 0.06, s = it.res === 'crystal' ? 1.3 : it.res === 'med' || it.res === 'nade' || it.res === 'meat' ? 1.4 : 0.8 + Math.min(0.5, (it.v || 1) * 0.04);
     put(m, i, it.x * U, 0.2 + bob, it.y * U, s, s, s, G.t * 2 + it.x, 0.4);
     m.setColorAt(i++, _c.set(ITEM_COL[it.res] || '#fff'));
   }
@@ -620,6 +645,8 @@ export function toWorld(sx, sy, h = 0.6) {
 const _p = new THREE.Vector3();
 export function toScreen(px, py, h = 0) {
   if (!camera) return [0, 0, false];
-  _p.set(px * U, h, py * U).project(camera);
-  return [(_p.x + 1) / 2 * view.W, (1 - _p.y) / 2 * view.H, _p.z < 1 && _p.z > -1];
+  _p.set(px * U, h, py * U);
+  const front = (_p.x - camera.position.x) * _fw.x + (_p.y - camera.position.y) * _fw.y + (_p.z - camera.position.z) * _fw.z > 0.15;
+  _p.project(camera);
+  return [(_p.x + 1) / 2 * view.W, (1 - _p.y) / 2 * view.H, front && Math.abs(_p.x) < 1.3 && Math.abs(_p.y) < 1.3];
 }

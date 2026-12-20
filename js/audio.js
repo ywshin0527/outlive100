@@ -55,6 +55,8 @@ export const sfx = {
   jump: () => tone({ f: 300, f2: 520, dur: 0.08, type: 'triangle', vol: 0.05 }),
   coin: () => tone({ f: 1320 + Math.random() * 200, dur: 0.05, type: 'square', vol: 0.035 }),
   level: () => { [523, 659, 784, 1047].forEach((f, k) => setTimeout(() => tone({ f, dur: 0.18, type: 'square', vol: 0.06 }), k * 80)); },
+  laser: () => { tone({ f: 1800, f2: 420, dur: 0.11, type: 'sawtooth', vol: 0.09 }); tone({ f: 2600, f2: 900, dur: 0.07, type: 'sine', vol: 0.08 }); },
+  sniper: () => { burst({ dur: 0.35, f: 2200, vol: 0.6, decay: 0.35 }); tone({ f: 90, f2: 40, dur: 0.25, type: 'sine', vol: 0.4 }); },
   flame: () => burst({ dur: 0.08, f: 700, vol: 0.12 }),
   rocket: () => { burst({ dur: 0.3, f: 900, vol: 0.5, decay: 0.3 }); tone({ f: 200, f2: 80, dur: 0.3, type: 'sawtooth', vol: 0.08 }); },
   zhit: () => burst({ dur: 0.04, f: 900, vol: 0.18 }),

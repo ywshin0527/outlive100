@@ -1,5 +1,5 @@
-// OUTLIVE 100 — 게임 데이터 (3D 판)
-// 낮: 기지를 짓고 생존자를 구출한다. 밤: 탐조등으로 몰려오는 좀비 떼와 싸운다.
+// OUTLIVE 100 — 게임 데이터 (1인칭 3D 판)
+// 낮: 동물을 사냥하고 기지를 짓고 생존자를 구출한다. 밤: 탐조등으로 몰려오는 좀비 떼와 싸운다.
 
 export const VW = 480, VH = 270, TILE = 16;
 export const TOTAL_NIGHTS = 100;
@@ -46,19 +46,19 @@ export const MATS = {
   powder:  { ko: '화약',      col: '#e8a040' },
   wire:    { ko: '전선',      col: '#4ab8f0' },
   crystal: { ko: '변이 결정', col: '#c070ff' },
+  hide:    { ko: '가죽',      col: '#c08a5a' },
 };
 
 // ---------- 조립식 총: 몸체 + 총열 + 탄 + 부착물 ----------
 // 부품은 한 번 만들면 계속 가지고 있고, 아침마다 자유롭게 바꿔 끼울 수 있어요.
 export const PARTS = {
+  // 1인칭: 피해·연사(초)·탄창·장전(초)·퍼짐(라디안)·탄속(픽셀/초). hitscan은 즉시 맞는 광선/저격
   body: {
-    pistol:   { ko: '권총',       cost: null, dmg: 20, rate: 0.18, mag: 12, reload: 0.8, spread: 0.04, speed: 440, len: 7, desc: '기본 몸체. 무난해요.' },
-    smg:      { ko: '기관단총',   cost: { scrap: 150, wire: 10 }, dmg: 11, rate: 0.065, mag: 34, reload: 1.1, spread: 0.12, speed: 440, len: 9, desc: '빗발치는 연사.' },
-    shotgun:  { ko: '산탄총',     cost: { scrap: 200, powder: 15 }, dmg: 13, rate: 0.6, mag: 6, reload: 1.2, spread: 0.32, speed: 380, pellets: 7, knock: 170, len: 11, desc: '가까운 무리를 날려 버려요.' },
-    rifle:    { ko: '소총',       cost: { scrap: 350, powder: 20, wire: 15 }, dmg: 30, rate: 0.11, mag: 30, reload: 1.3, spread: 0.035, speed: 620, pierce: 2, len: 12, desc: '세고 빠르고 2마리를 꿰뚫어요.' },
-    launcher: { ko: '유탄발사기', cost: { scrap: 450, powder: 40 }, dmg: 45, rate: 0.7, mag: 4, reload: 1.6, spread: 0.03, speed: 300, blast: 34, len: 10, desc: '맞으면 펑! 무리에 딱.' },
-    flamer:   { ko: '화염방사기', cost: { scrap: 500, powder: 30, wire: 25 }, dmg: 6, rate: 0.035, mag: 80, reload: 1.6, spread: 0.2, speed: 220, flame: true, len: 10, desc: '앞쪽을 불바다로. 계속 타요.' },
-    gatling:  { ko: '개틀링',     cost: { scrap: 900, wire: 50, crystal: 3 }, dmg: 14, rate: 0.045, mag: 120, reload: 2.2, spread: 0.08, speed: 600, slow: 0.6, len: 13, desc: '멈추지 않는 탄막. 쏘는 동안 느려져요.' },
+    pistol:  { ko: '권총',       cost: null, dmg: 22, rate: 0.17, mag: 15, reload: 0.9, spread: 0.018, speed: 950, kick: 0.012, len: 7, desc: '기본 무기. 가볍고 정확해요.' },
+    ak:      { ko: 'AK 소총',    cost: { scrap: 260, powder: 20 }, dmg: 24, rate: 0.095, mag: 30, reload: 1.5, spread: 0.03, speed: 1100, kick: 0.016, auto: true, len: 12, desc: '권총보다 센 연사 소총. 반동이 있어요.' },
+    shotgun: { ko: '펌프 산탄총', cost: { scrap: 220, powder: 25 }, dmg: 14, rate: 0.8, mag: 6, reload: 1.7, spread: 0.075, speed: 850, pellets: 8, knock: 170, kick: 0.05, len: 12, desc: '가까이 몰린 무리를 날려 버려요. 쏠 때마다 펌프질.' },
+    sniper:  { ko: '저격소총',    cost: { scrap: 400, powder: 30, hide: 15 }, dmg: 170, rate: 1.25, mag: 5, reload: 2.1, spread: 0.07, adsSpread: 0, speed: 0, hitscan: true, pierce: 4, zoom: 4, kick: 0.07, len: 14, desc: '오른쪽 클릭으로 조준경을 보고 쏘세요. 조준하면 백발백중, 4마리 관통.' },
+    laser:   { ko: '레이저 건',   cost: { scrap: 1200, wire: 80, crystal: 6 }, dmg: 62, rate: 0.11, mag: 40, reload: 1.6, spread: 0.004, speed: 0, hitscan: true, pierce: 3, kick: 0.004, laser: true, len: 10, desc: '가장 강한 무기. 곧게 뻗는 광선이 3마리를 꿰뚫어요.' },
   },
   barrel: {
     std:   { ko: '기본 총열', pre: '',      cost: null, desc: '변화 없음' },
@@ -76,7 +76,7 @@ export const PARTS = {
   },
   att: {
     none:  { ko: '없음',        cost: null, desc: '변화 없음' },
-    laser: { ko: '레이저 조준', cost: { scrap: 60, wire: 20 }, spread: 0.4, crit: 0.1, desc: '탄이 덜 퍼지고 치명타 +10%.' },
+    laser: { ko: '레이저 사이트', cost: { scrap: 60, wire: 20 }, spread: 0.4, crit: 0.1, desc: '탄이 덜 퍼지고 치명타 +10%.' },
     drum:  { ko: '큰 탄창',     cost: { scrap: 140 }, mag: 1.6, desc: '탄창 +60%.' },
     grip:  { ko: '빠른 손잡이', cost: { scrap: 90, wire: 10 }, reload: 0.6, desc: '재장전 -40%.' },
     chip:  { ko: '흡혈 칩',     cost: { wire: 20, crystal: 2 }, vamp: 1, desc: '이 총으로 잡을 때마다 체력 +1.' },
@@ -92,19 +92,19 @@ export const GUN_SLOTS = 3;
 
 // 숨은 전설 조합: 맞추면 이름이 바뀌고 특별한 힘이 생겨요. (빈 칸은 아무 부품이나)
 export const LEGENDS = [
-  { id: 'dragon',  ko: '용의 숨결',     body: 'shotgun', barrel: 'twin',  ammo: 'fire',  dmg: 1.4, pellets: 3, hint: '산탄총에 불을 두 배로', desc: '피해 +40%, 산탄 +3' },
-  { id: 'thunder', ko: '번개 저격총',   body: 'rifle',   barrel: 'long',  ammo: 'shock', att: 'laser', dmg: 1.5, chain: 2, hint: '멀리 보는 소총에 번개를', desc: '피해 +50%, 전기가 2마리 더 튐' },
-  { id: 'blizzard',ko: '눈보라',        body: 'smg',     barrel: 'short', ammo: 'ice',   rate: 0.85, dmg: 1.2, hint: '짧고 빠르게, 차갑게', desc: '연사 +18%, 피해 +20%' },
-  { id: 'doom',    ko: '종말의 포',     body: 'launcher',barrel: 'twin',  ammo: 'boom',  blast: 1.6, hint: '폭발을 두 배로 쏘면', desc: '폭발 범위 +60%' },
-  { id: 'inferno', ko: '지옥불',        body: 'flamer',  barrel: 'long',  ammo: 'fire',  dmg: 1.3, speed: 1.4, hint: '불을 더 멀리, 더 뜨겁게', desc: '피해 +30%, 사거리 +40%' },
-  { id: 'vampire', ko: '흡혈귀 쌍권총', body: 'pistol',  barrel: 'twin',  att: 'chip',   dmg: 1.6, vamp: 2, hint: '두 자루의 권총이 피를 마시면', desc: '피해 +60%, 흡혈 +2' },
-  { id: 'storm',   ko: '천둥 개틀링',   body: 'gatling', barrel: 'short', ammo: 'shock', noslow: true, hint: '쉬지 않는 총에 짧은 번개', desc: '쏘는 동안 안 느려짐' },
+  { id: 'dragon',  ko: '용의 숨결',      body: 'shotgun', barrel: 'twin',  ammo: 'fire',  dmg: 1.4, pellets: 3, hint: '산탄총에 불을 두 배로', desc: '피해 +40%, 산탄 +3' },
+  { id: 'thunder', ko: '번개 저격총',    body: 'sniper',  barrel: 'long',  ammo: 'shock', att: 'laser', dmg: 1.5, chain: 2, hint: '멀리 보는 저격총에 번개를', desc: '피해 +50%, 전기가 2마리 더 튐' },
+  { id: 'blizzard',ko: '눈보라',         body: 'ak',      barrel: 'short', ammo: 'ice',   rate: 0.85, dmg: 1.2, hint: '짧고 빠르게, 차갑게', desc: '연사 +18%, 피해 +20%' },
+  { id: 'doom',    ko: '종말의 광선',    body: 'laser',   barrel: 'long',  ammo: 'boom',  blast: 1.6, hint: '빛에 폭발을 실어 멀리', desc: '광선이 닿는 곳마다 폭발' },
+  { id: 'inferno', ko: '지옥불 소총',    body: 'ak',      barrel: 'long',  ammo: 'fire',  dmg: 1.3, hint: '소총을 길게, 뜨겁게', desc: '피해 +30%, 맞으면 불타요' },
+  { id: 'vampire', ko: '흡혈귀 쌍권총',  body: 'pistol',  barrel: 'twin',  att: 'chip',   dmg: 1.6, vamp: 2, hint: '두 자루의 권총이 피를 마시면', desc: '피해 +60%, 흡혈 +2' },
+  { id: 'storm',   ko: '천둥 소총',      body: 'ak',      barrel: 'short', ammo: 'shock', rate: 0.8, hint: '빠른 소총에 짧은 번개', desc: '연사 +25%, 전기 연쇄' },
 ];
 
 // 작업대 강화 (고철)
 export const UPGRADES = {
   dmg:    { ko: '총기 개조',     max: 8, base: 120, step: 100, desc: l => `모든 공격 피해 +${l * 10}%` },
-  vest:   { ko: '방탄 조끼',     max: 8, base: 100, step: 90,  desc: l => `최대 체력 ${100 + l * 20}` },
+  vest:   { ko: '가죽 방탄 조끼', max: 8, base: 100, step: 90, hide: l => 4 + l * 3, desc: l => `최대 체력 ${100 + l * 20}` },
   light:  { ko: '탐조등 밝기',   max: 5, base: 150, step: 150, desc: l => `빛 반경 ${lightR(l)} (빛 안의 좀비는 느려지고 더 아파해요)` },
   armor:  { ko: '발전기 보강',   max: 5, base: 120, step: 120, desc: l => `발전기 체력 ${300 + l * 150}` },
   boots:  { ko: '운동화',         max: 3, base: 120, step: 140, desc: l => `이동 속도 +${l * 8}%, 구르기 쿨타임 -${l * 10}%` },
@@ -131,6 +131,25 @@ export const PERKS = {
   regen:   { ko: '회복력',      desc: '초당 체력 0.6 회복', max: 3 },
   fire:    { ko: '불타는 탄',   desc: '맞은 좀비가 불타요', max: 2 },
   nade:    { ko: '수류탄 보급', desc: '수류탄 +2개, 폭발 범위 +20%', max: 3 },
+};
+
+// ---------- 내 직업 (작업대에서 고르기) ----------
+export const JOBS = {
+  none:     { ko: '시민',   desc: '아직 직업이 없어요. 작업대에서 골라요.' },
+  medic:    { ko: '의사',   desc: 'H 키(모바일: 치료 버튼)로 나와 주변 생존자를 치료해요 (20초마다). 최대 체력 +20.', skill: '치료', cd: 20 },
+  gunner:   { ko: '총잡이', desc: 'AK 소총과 권총을 받아요. 총 피해 +10%, 재장전 -20%.' },
+  engineer: { ko: '기술자', desc: '건설비 -25%, 설치물 체력 +30%. 가까운 설치물을 저절로 고쳐요.' },
+  hunter:   { ko: '사냥꾼', desc: '저격소총을 받아요. 동물이 고기·가죽을 2배로 떨어뜨리고 저격 피해 +20%.' },
+};
+export const JOB_ORDER = ['medic', 'gunner', 'engineer', 'hunter'];
+export const JOB_CHANGE = 100; // 두 번째부터 직업 바꾸는 비용 (고철)
+
+// ---------- 낮의 동물 ----------
+export const ANIMALS = {
+  rabbit: { ko: '토끼',   hp: 15,  sp: 85, flee: true, meat: 1, hide: 1, r: 4, from: 1, w: 4, col: '#d8d0c0' },
+  deer:   { ko: '사슴',   hp: 60,  sp: 75, flee: true, meat: 2, hide: 3, r: 6, from: 1, w: 4, col: '#a8743c' },
+  boar:   { ko: '멧돼지', hp: 150, sp: 55, charge: true, dmg: 14, meat: 3, hide: 3, r: 7, from: 2, w: 2, col: '#5a4030' },
+  wolf:   { ko: '늑대',   hp: 70,  sp: 88, hunt: true, dmg: 10, meat: 1, hide: 2, r: 6, from: 3, w: 2, col: '#6a6a72', pack: true },
 };
 
 // ---------- 기지 설치물 (낮에 짓기) ----------
@@ -160,16 +179,16 @@ export const NAMES = ['민준', '서연', '하준', '지우', '도윤', '수아'
 export const OPENING = [
   { t: '정전이 된 지 사흘째.', s: '밤이 되면 도시는 완전히 어두워지고, 그들이 몰려온다.' },
   { t: '광장에 남은 낡은 탐조등 하나.', s: '빛을 보고 좀비 떼가 몰려온다. 발전기가 부서지면 끝장이다.' },
-  { t: '낮에는 준비한다.', s: '바리케이드와 포탑을 세우고, 도시에 남은 생존자를 구해 와라.' },
+  { t: '낮에는 준비한다.', s: '동물을 사냥하고, 바리케이드와 포탑을 세우고, 도시에 남은 생존자를 구해 와라.' },
   { t: '밤에는 싸운다.', s: '100번의 밤을 버텨라.' },
 ];
 
 export const CONTROLS_PC = [
-  ['W A S D', '이동'], ['마우스', '조준 (손전등도 그쪽을 비춰요)'], ['왼쪽 클릭', '공격 / 사격 (누르고 있기)'], ['Space · Shift', '구르기 (잠깐 무적)'],
-  ['오른쪽 클릭 · Q', '수류탄'], ['R', '재장전'], ['1~3 총 · 4 근접 · 휠', '무기 바꾸기'], ['Esc', '일시정지'],
-  ['낮: B', '건설 모드 (1~5 고르기 · 클릭 설치 · 오른쪽 클릭 철거)'], ['낮: E', '작업대 (총 조립)'], ['낮: N', '밤 시작하기'],
+  ['W A S D', '이동'], ['마우스', '둘러보기·조준 (화면을 클릭하면 시작)'], ['왼쪽 클릭', '쏘기 (누르고 있기)'], ['오른쪽 클릭', '조준경 보기 (저격총은 꼭!)'],
+  ['Space · Shift', '구르기 (잠깐 무적)'], ['Q · G', '수류탄'], ['R', '재장전'], ['1~3 총 · 4 근접 · 휠', '무기 바꾸기'], ['H', '직업 기술 (의사: 치료)'], ['Esc', '일시정지'],
+  ['낮: B', '건설 모드 (1~5 고르기 · 클릭 설치 · 오른쪽 클릭 철거)'], ['낮: E', '작업대 (직업·총 조립)'], ['낮: N', '밤 시작하기'],
 ];
 export const CONTROLS_TOUCH = [
-  ['왼쪽 조이스틱', '이동'], ['공격', '가까운 좀비 자동 조준 · 누르고 있기'], ['구르기', '잠깐 무적'], ['수류탄', '던지기'], ['무기', '무기 바꾸기'],
-  ['낮: 건설', '앞 칸에 설치 · 철거'], ['낮: 작업대', '총 조립'], ['낮: 밤 시작', '준비가 끝나면 누르기'],
+  ['왼쪽 조이스틱', '이동'], ['오른쪽 화면 끌기', '둘러보기·조준'], ['쏘기', '누르고 있기 (조준점 근처 적에 살짝 맞춰 줘요)'], ['조준', '조준경 켜기/끄기'],
+  ['구르기 · 수류탄 · 무기', ''], ['치료', '의사 직업 기술'], ['낮: 건설 · 작업대 · 밤 시작', '화면 아래 버튼'],
 ];

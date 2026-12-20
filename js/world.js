@@ -34,6 +34,8 @@ export class World {
   fill(x, y, w, h, v) { for (let j = 0; j < h; j++) for (let k = 0; k < w; k++) this.set(x + k, y + j, v); }
   isSolidT(x, y) { if (!this.inb(x, y)) return true; return this.solid[this.i(x, y)] > 0; }
   blocked(px, py) { return this.isSolidT(Math.floor(px / TILE), Math.floor(py / TILE)); }
+  // 높이 h(픽셀)에서 총알이 막히는지
+  blocksShot(px, py, h) { const x = Math.floor(px / TILE), y = Math.floor(py / TILE); if (!this.inb(x, y)) return true; return h < this.hgt[this.i(x, y)]; }
 
   generate() {
     const r = this.r;
@@ -80,6 +82,12 @@ export class World {
     for (let k = 0; k < this.t.length; k++) this.solid[k] = SOLID[this.t[k]];
     for (const p of this.props) if (p.solid && !p.gone) for (let j = 0; j < p.h; j++) for (let q = 0; q < p.w; q++) this.solid[this.i(p.tx + q, p.ty + j)] = 2;
     for (const s of structs) if (STRUCTS[s.type]?.solid) this.solid[this.i(s.tx, s.ty)] = 3;
+    // 총알이 막히는 높이 (픽셀). 설치물은 내 편이라 총알이 지나가요
+    const H = this.hgt || (this.hgt = new Uint16Array(MAP * MAP));
+    for (let k = 0; k < H.length; k++) { const t = this.t[k]; H[k] = t === T.WALL ? 400 : t === T.RUBBLE ? 24 : 0; }
+    for (let x = 0; x < MAP; x++) for (const y of [0, 1, MAP - 2, MAP - 1]) { H[this.i(x, y)] = 60; H[this.i(y, x)] = 60; }
+    const PH = { sandbag: 9, car: 14, tree: 45, tent: 22, gen: 110, cage: 20 };
+    for (const p of this.props) if (p.solid && !p.gone) for (let j = 0; j < p.h; j++) for (let q = 0; q < p.w; q++) H[this.i(p.tx + q, p.ty + j)] = PH[p.type] || 16;
     this.flowDirty = true;
   }
 

@@ -7,12 +7,13 @@
 <link rel="icon" type="image/png" href="art/favicon.png">
 <link rel="apple-touch-icon" href="art/icon.png">
 <title>OUTLIVE 100</title>
-<meta name="claude:search" content="OUTLIVE 100 is a 3D blocky zombie survival action game built with the Three.js WebGPU renderer (WebGL2 fallback). By day you build a base around a floodlight in the city plaza (barricades, spike traps, auto turrets, lamp towers, mines), rescue survivors (medic, engineer, gunner, scout) from the city, and assemble custom guns at the workbench from materials zombies drop. By night hordes swarm the floodlight: shoot, swing and roll through them, level up with perks, fight a boss every 10th night, and survive 100 nights. Easy/normal/hard, checkpoints every 10 nights, keyboard+mouse and touch controls.">
+<meta name="claude:search" content="OUTLIVE 100 is a first-person 3D blocky zombie survival shooter built with the Three.js WebGPU renderer (WebGL2 fallback). Aim with mouse look (pointer lock) or touch-drag with light aim assist; five guns with hand-held viewmodels and animations (pistol, AK rifle, pump shotgun, scoped sniper rifle, laser gun), headshots, jobs chosen at the workbench (medic heals, gunner, engineer, hunter). By day hunt animals (rabbits, deer, boars, wolf packs) for meat and hide, build a base around a floodlight and rescue survivors; by night hold off zombie hordes for 100 nights.">
 <style>
   :root { --font: "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", "WenQuanYi Zen Hei", sans-serif; --ac: #ffd84a; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: #0d0d12; overflow: hidden; font-family: var(--font); color: #eee; user-select: none; -webkit-user-select: none; touch-action: none; }
-  #game.play { cursor: none; }
+  #game.play { cursor: crosshair; }
+  .card.on { border-color: var(--ac); background: rgba(255, 216, 74, 0.12); }
   #game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
   #hud { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 2; }
   #dock { position: fixed; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 3; display: none; gap: 8px; flex-direction: column; align-items: center; max-width: 98vw; }

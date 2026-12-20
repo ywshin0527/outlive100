@@ -1,17 +1,18 @@
 // OUTLIVE 100 — 메뉴와 화면들 (DOM)
-import { DIFFICULTY, OPENING, CONTROLS_PC, CONTROLS_TOUCH, ZOMBIES, BOSSES, MATS, PARTS, PART_KINDS, MELEES, LEGENDS, UPGRADES, PERKS, TOTAL_NIGHTS, STRUCTS, STRUCT_ORDER, ROLES, MAX_SURVIVORS } from './data.js';
-import { G, newRun, loadRun, hasSave, clearRun, startDay, startNight, resume, continueEndless, retry, loadMeta, buyUpgrade, upCost, perkChoices, takePerk, gunStat, gunName, legendOf, canPay, craftPart, setPart, clearSlot, structCost, magSize } from './game.js';
+import { DIFFICULTY, OPENING, CONTROLS_PC, CONTROLS_TOUCH, ZOMBIES, BOSSES, MATS, PARTS, PART_KINDS, MELEES, LEGENDS, UPGRADES, PERKS, TOTAL_NIGHTS, STRUCTS, STRUCT_ORDER, ROLES, MAX_SURVIVORS, JOBS, JOB_ORDER, JOB_CHANGE, ANIMALS } from './data.js';
+import { G, newRun, loadRun, hasSave, clearRun, startDay, startNight, resume, continueEndless, retry, loadMeta, buyUpgrade, upCost, perkChoices, takePerk, gunStat, gunName, legendOf, canPay, craftPart, setPart, clearSlot, structCost, magSize, setJob, job } from './game.js';
 import { charIcon } from './hud.js';
 import { view } from './render3d.js';
 import { toggleBuild, setBuildType, setRemove, placeNow } from './build.js';
 import { sfx, setSound, soundOn } from './audio.js';
-import { isTouch } from './input.js';
+import { isTouch, lockPointer, sens, setSens } from './input.js';
 
 const ui = document.getElementById('ui');
 const costHtml = (c, plain) => !c ? '<small>기본</small>' : Object.entries(c).map(([k, v]) => `<span class="need ${plain ? '' : (G.run.mats[k] || 0) >= v ? 'ok' : 'no'}" style="${plain ? `color:${MATS[k].col}` : ''}">${MATS[k].ko} ${v}</span>`).join(' ');
 export function hide() { ui.className = ''; ui.innerHTML = ''; }
 function show(name, html) { ui.className = 'show p-' + name; ui.innerHTML = html; }
-function on(sel, fn) { ui.querySelectorAll(sel).forEach(el => el.addEventListener('click', e => { e.stopPropagation(); sfx.ui(); fn(el, e); })); }
+// 버튼을 눌러 게임으로 돌아가면 그 클릭으로 마우스를 다시 잠가요 (브라우저는 클릭할 때만 잠글 수 있어요)
+function on(sel, fn) { ui.querySelectorAll(sel).forEach(el => el.addEventListener('click', e => { e.stopPropagation(); sfx.ui(); fn(el, e); if (G.mode === 'play') lockPointer(); })); }
 export function uiOpen() { return ui.classList.contains('show'); }
 
 // ---------- 타이틀 ----------
@@ -19,14 +20,14 @@ export function showTitle() {
   G.mode = 'title';
   const m = loadMeta();
   show('title', `<div class="title-screen">
-    <div><img class="logo-img" src="art/logo.png" alt="OUTLIVE 100"><div class="logo-sub">탐조등을 지켜라 · 100번의 밤을 싸워서 버텨라</div></div>
+    <div><img class="logo-img" src="art/logo.png" alt="OUTLIVE 100"><div class="logo-sub">1인칭 생존 · 100번의 밤을 버텨라</div></div>
     <div class="menu">
       ${hasSave() ? '<button class="primary" data-a="cont">이어하기</button>' : ''}
       <button class="${hasSave() ? '' : 'primary'}" data-a="new">새 게임</button>
       <button data-a="help">조작법 · 도감</button>
       <button data-a="snd">소리: ${soundOn() ? '켜짐' : '꺼짐'}</button>
     </div>
-    <div class="foot">${m.cleared ? '★ 100번째 밤 생존 성공 · ' : ''}${m.best ? `최고 기록 ${m.best}번째 밤 · ` : ''}PC: 키보드+마우스 / 모바일: 터치 · 3D ${view.backend}</div>
+    <div class="foot">${m.cleared ? '★ 100번째 밤 생존 성공 · ' : ''}${m.best ? `최고 기록 ${m.best}번째 밤 · ` : ''}PC: 키보드+마우스 (1인칭 조준) / 모바일: 터치 · 3D ${view.backend}</div>
   </div>`);
   on('[data-a=cont]', () => { loadRun(); hide(); resume(); });
   on('[data-a=new]', () => { if (hasSave() && !confirm('저장된 게임을 지우고 새로 시작할까요?')) return; showDiff(); });
@@ -47,30 +48,34 @@ function showOpening(i) {
     <div class="otext"><h2>${o.t}</h2><p>${o.s}</p></div>
     <div class="onav">${OPENING.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div><div class="tap">화면을 누르면 다음으로</div></div>`);
   on('[data-a=skip]', () => { hide(); startDay(); });
-  ui.querySelector('[data-a=next]').addEventListener('click', () => showOpening(i + 1));
+  ui.querySelector('[data-a=next]').addEventListener('click', () => { showOpening(i + 1); if (G.mode === 'play') lockPointer(); });
 }
 
 // ---------- 도움말 ----------
 export function showHelp(back, tab = 'how') {
   let body = '';
   if (tab === 'how') body = `<ul>
-    <li><b>낮</b>에는 준비해요. 광장의 <b>탐조등</b> 둘레에 <b>바리케이드·가시 함정·포탑·조명탑·지뢰</b>를 지어요 (B 키 / 건설 버튼).</li>
-    <li>도시 곳곳의 <b>노란 빛기둥</b>은 구조를 기다리는 <b>생존자</b>예요. 다가가면 따라오니까 탐조등까지 데려가세요. 의사·기술자·사수·정찰병이 있어요.</li>
-    <li>낮에도 좀비가 어슬렁거려요. 준비가 끝나면 <b>밤 시작</b>을 눌러요.</li>
+    <li><b>1인칭</b>이에요. 마우스로 둘러보고 <b>조준점</b>에 맞춰 쏴요. 머리를 맞히면 <b>2배</b>! 오른쪽 클릭은 조준경(저격총은 꼭 조준하고 쏘세요).</li>
+    <li><b>작업대</b>(E 키)에서 <b>직업</b>을 골라요: 의사(치료), 총잡이(AK·권총), 기술자(건설), 사냥꾼(저격총). 처음 한 번은 공짜예요.</li>
+    <li><b>낮</b>에는 좀비 대신 <b>동물</b>이 돌아다녀요. 토끼·사슴은 도망가고, 멧돼지는 들이받고, 늑대는 무리로 덤벼요. 잡으면 <b>고기</b>(체력)와 <b>가죽</b>(방탄 조끼·저격총 재료)이 나와요.</li>
+    <li>광장의 <b>탐조등</b> 둘레에 <b>바리케이드·가시 함정·포탑·조명탑·지뢰</b>를 지어요 (B 키 / 건설 버튼 → 조준점이 가리키는 바닥에 설치).</li>
+    <li>도시 곳곳의 <b>노란 빛기둥</b>은 구조를 기다리는 <b>생존자</b>예요. 다가가면 따라오니까 탐조등까지 데려가세요. 준비가 끝나면 <b>밤 시작</b>을 눌러요.</li>
     <li><b>밤</b>에는 좀비 떼가 빛을 보고 몰려와 발전기를 부수려 해요. 설치물을 부수고 넘어오니 싸워서 막아요. 막대가 끝까지 차면 <b>새벽</b>!</li>
     <li>좀비를 잡으면 <b>경험치</b>와 <b>재료</b>(고철·화약·전선·변이 결정)가 나와요. 레벨이 오르면 능력 3개 중 1개를 골라요.</li>
     <li><b>작업대</b>(E 키)에서 총을 조립해요: <b>몸체 + 총열 + 탄 + 부착물</b>. 숨은 <b>전설 무기</b> 조합도 있어요!</li>
-    <li>어둠 속에서는 <b>그림자</b>가 다가와요. 조준(손전등)으로 비추면 도망가요. 구르기(Space)는 잠깐 무적이에요.</li>
+    <li>어둠 속에서는 <b>그림자</b>가 다가와요. 손전등으로 똑바로 비추면 도망가요. 구르기(Space)는 잠깐 무적이에요.</li>
     <li>10번째 밤마다 <b>붉은 밤</b>: 보스가 나와요. 10밤마다 저장돼요.</li></ul>`;
   if (tab === 'base') body = `<div class="list"><h3>설치물</h3>${STRUCT_ORDER.map(k => { const d = STRUCTS[k]; return `<div class="row"><div class="lvl">${d.key}</div><div class="info"><b>${d.ko}</b><small>${d.desc}</small></div><span>${costHtml(d.cost, true)}</span></div>`; }).join('')}
     <h3>생존자 (최대 ${MAX_SURVIVORS}명)</h3>${Object.values(ROLES).map(r => `<div class="row"><div class="info"><b style="color:${r.col}">${r.ko}</b><small>${r.desc}</small></div></div>`).join('')}</div>`;
   if (tab === 'ctl') body = `<div class="list">${(isTouch() ? CONTROLS_TOUCH : CONTROLS_PC).map(([k, v]) => `<div class="row"><b style="min-width:120px;color:var(--ac)">${k}</b><span>${v}</span></div>`).join('')}</div>`;
   if (tab === 'zom') body = `<div class="dex">${Object.entries(ZOMBIES).map(([k, z]) => `<div class="dexcard"><img src="${charIcon(k)}"><b>${z.ko}</b><small>${z.info}</small><small style="color:#889">${z.from}번째 밤부터</small></div>`).join('')}</div>`;
+  if (tab === 'ani') body = `<div class="list">${Object.values(ANIMALS).map(a => `<div class="row"><div class="lvl" style="background:${a.col};width:28px;height:28px;border-radius:6px"></div><div class="info"><b>${a.ko}</b><small>${a.flee ? '사람을 보면 도망가요. 조준하며 천천히 다가가면 덜 놀라요.' : a.charge ? '가까이 가면 고개를 숙였다가 들이받아요. 옆으로 구르세요!' : '무리 지어 쫓아와 물어요. 3번째 날부터 생존자 근처에도 나타나요.'} · 고기 ${a.meat} · 가죽 ${a.hide}</small></div><span style="color:#889">${a.from}일째부터</span></div>`).join('')}
+    <h3>직업</h3>${JOB_ORDER.map(k => `<div class="row"><div class="info"><b>${JOBS[k].ko}</b><small>${JOBS[k].desc}</small></div></div>`).join('')}</div>`;
   if (tab === 'boss') body = `<div class="dex">${Object.entries(BOSSES).map(([d, bs]) => `<div class="dexcard"><img src="${charIcon(bs.id)}"><b>${bs.ko}</b><small>${d}번째 밤 (붉은 밤)</small></div>`).join('')}</div>`;
   if (tab === 'wpn') body = `<div class="list">${PART_KINDS.map(([k, n]) => `<h3>${n}</h3>` + Object.values(PARTS[k]).map(d => `<div class="row"><div class="info"><b>${d.ko}</b><small>${d.desc}</small></div><span>${costHtml(d.cost, true)}</span></div>`).join('')).join('')}
     <h3>근접 무기</h3>${Object.values(MELEES).map(d => `<div class="row"><div class="info"><b>${d.ko}</b><small>${d.desc}</small></div><span>${costHtml(d.cost, true)}</span></div>`).join('')}</div>`;
   show('help', `<div class="box wide tall"><h2>도움말</h2>
-    <div class="tabs">${[['how', '하는 법'], ['ctl', '조작'], ['base', '기지'], ['wpn', '부품'], ['zom', '좀비'], ['boss', '보스']].map(([k, n]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <div class="tabs">${[['how', '하는 법'], ['ctl', '조작'], ['base', '기지'], ['wpn', '총·부품'], ['ani', '동물·직업'], ['zom', '좀비'], ['boss', '보스']].map(([k, n]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${n}</button>`).join('')}</div>
     <div class="tabbody">${body}</div><button data-a="back" class="primary">닫기</button></div>`);
   on('[data-t]', el => showHelp(back, el.dataset.t));
   on('[data-a=back]', () => back());
@@ -86,10 +91,13 @@ export function showPause(force) {
     <div class="menu" style="margin:14px auto 0;max-width:280px">
       <button class="primary" data-a="go">계속하기</button><button data-a="help">도움말</button>
       <button data-a="snd">소리: ${soundOn() ? '켜짐' : '꺼짐'}</button>
+      <div style="display:flex;gap:8px;align-items:center;justify-content:center"><button data-a="s-">−</button><span>${isTouch() ? '화면 끌기' : '마우스'} 감도 <b>${sens.toFixed(1)}</b></span><button data-a="s+">+</button></div>
       <button class="danger" data-a="quit">타이틀로 (${G.phase === 'night' ? '이 밤 처음부터' : '이 아침부터'} 이어하기)</button></div></div>`);
   on('[data-a=go]', () => { hide(); G.mode = 'play'; });
   on('[data-a=help]', () => showHelp(() => showPause(true)));
   on('[data-a=snd]', () => { setSound(!soundOn()); showPause(true); });
+  on('[data-a=s-]', () => { setSens(sens - 0.1); showPause(true); });
+  on('[data-a=s+]', () => { setSens(sens + 0.1); showPause(true); });
   on('[data-a=quit]', () => showTitle());
 }
 
@@ -108,12 +116,12 @@ export function showPerk() {
 }
 
 // ---------- 새벽 작업대 ----------
-const WS = { tab: 'gun', slot: 0 };
+const WS = { tab: 'job', slot: 0 };
 function statLine(g) {
   const w = gunStat(g), tags = [];
   if (w.pellets) tags.push(`산탄 ${w.pellets}발`); if (w.extra) tags.push('2연발'); if (w.pierce > 1) tags.push(`관통 ${w.pierce}`);
-  if (w.blast) tags.push('폭발'); if (w.burn || w.flame) tags.push('화상'); if (w.shock) tags.push(`전기 ${w.shock}연쇄`); if (w.ice) tags.push('감속');
-  if (w.boomAmmo) tags.push('작은 폭발'); if (w.crit) tags.push(`치명 +${Math.round(w.crit * 100)}%`); if (w.vamp) tags.push(`흡혈 ${w.vamp}`); if (w.slow) tags.push('쏘면 느려짐');
+  if (w.hitscan) tags.push(w.laser ? '광선(즉시 명중)' : '즉시 명중'); if (w.zoom) tags.push(`조준경 ${w.zoom}배`); if (w.auto) tags.push('연사'); if (w.burn) tags.push('화상'); if (w.shock) tags.push(`전기 ${w.shock}연쇄`); if (w.ice) tags.push('감속');
+  if (w.boomAmmo) tags.push('작은 폭발'); if (w.crit) tags.push(`치명 +${Math.round(w.crit * 100)}%`); if (w.vamp) tags.push(`흡혈 ${w.vamp}`);
   return `피해 ${Math.round(w.dmg)} · 초당 ${(1 / w.rate).toFixed(1)}발 · 탄창 ${w.mag} · 장전 ${w.reload.toFixed(1)}초${tags.length ? ' · ' + tags.join(' · ') : ''}`;
 }
 function chip(kind, id, d, on, slot) {
@@ -126,7 +134,11 @@ export function showWorkshop(msg = '') {
   const r = G.run, meta = loadMeta(), found = meta.legends || [];
   const matLine = `<div class="mats">${Object.entries(MATS).map(([k, m]) => `<span style="color:${m.col}">${m.ko}<b>${r.mats[k]}</b></span>`).join('')}</div>`;
   let body = '', head = '';
-  if (WS.tab === 'gun') {
+  if (WS.tab === 'job') {
+    const first = !(r.jobs > 0);
+    head = `<p class="hint">지금 직업: <b style="color:var(--ac)">${JOBS[job()].ko}</b> · ${first ? '처음 한 번은 공짜예요!' : `바꾸려면 고철 ${JOB_CHANGE}`}</p>`;
+    body = `<div class="cards">${JOB_ORDER.map(k => { const J = JOBS[k], cur = job() === k; return `<button class="card ${cur ? 'on' : ''}" data-job="${k}" ${cur || (!first && r.mats.scrap < JOB_CHANGE) ? 'disabled' : ''}><b>${J.ko}</b><p>${J.desc}</p><p style="color:${cur ? 'var(--ac)' : '#889'};margin-top:6px">${cur ? '지금 직업' : first ? '고르기 (공짜)' : `고철 ${JOB_CHANGE}`}</p></button>`; }).join('')}</div>`;
+  } else if (WS.tab === 'gun') {
     const g = r.guns[WS.slot];
     head = `<div class="gslots">${r.guns.map((gg, i) => `<button data-s="${i}" class="${i === WS.slot ? 'sel' : ''} ${legendOf(gg) ? 'leg' : ''}"><small>${i + 1}번 총</small>${gunName(gg)}</button>`).join('')}</div>`;
     if (g) {
@@ -140,12 +152,12 @@ export function showWorkshop(msg = '') {
     body = Object.entries(UPGRADES).map(([k, u]) => {
       const lv = r.up[k] || 0, max = lv >= u.max, c = max ? 0 : upCost(k);
       return `<div class="row"><div class="lvl">${lv}/${u.max}</div><div class="info"><b>${u.ko}</b><small>지금: ${u.desc(lv)}${max ? '' : ` → ${u.desc(lv + 1)}`}</small></div>
-        <button data-u="${k}" ${max || r.mats.scrap < c ? 'disabled' : ''}>${max ? '최대' : `고철 ${c}`}</button></div>`;
+        <button data-u="${k}" ${max || r.mats.scrap < c || (u.hide && (r.mats.hide || 0) < u.hide(lv)) ? 'disabled' : ''}>${max ? '최대' : `고철 ${c}${u.hide ? ` · 가죽 ${u.hide(lv)}` : ''}`}</button></div>`;
     }).join('');
   } else {
     body = LEGENDS.map(L => { const ok = found.includes(L.id); return `<div class="row ${ok ? '' : 'locked'}"><div class="lvl">${ok ? '★' : '?'}</div><div class="info"><b style="${ok ? 'color:var(--ac)' : ''}">${ok ? L.ko : '???'}</b><small>${ok ? `${['body', 'barrel', 'ammo', 'att'].filter(k => L[k]).map(k => PARTS[k][L[k]].ko).join(' + ')} — ${L.desc}` : `힌트: ${L.hint}`}</small></div></div>`; }).join('');
   }
-  const tabs = [['gun', '총 조립'], ['melee', '근접 무기'], ['up', '강화'], ['leg', `전설 무기 ${found.length}/${LEGENDS.length}`]];
+  const tabs = [['job', '직업'], ['gun', '총 조립'], ['melee', '근접 무기'], ['up', '강화'], ['leg', `전설 무기 ${found.length}/${LEGENDS.length}`]];
   show('shop', `<div class="box wide tall"><h2 style="color:var(--ac)">작업대 <small>${r.night}번째 날 · 조립한 총은 바로 쓸 수 있어요</small></h2>
     ${matLine}
     <div class="tabs">${tabs.map(([k, n]) => `<button data-t="${k}" class="${k === WS.tab ? 'on' : ''}">${n}</button>`).join('')}</div>
@@ -161,7 +173,8 @@ export function showWorkshop(msg = '') {
   });
   on('[data-a=clear]', () => { clearSlot(WS.slot); re(); });
   on('[data-u]', el => re(buyUpgrade(el.dataset.u)));
-  on('[data-a=close]', () => { hide(); WS.tab = 'gun'; G.mode = 'play'; G.mag = G.mag || {}; G.run.guns.forEach((g, i) => { if (g && G.mag[i] === undefined) G.mag[i] = magSize(i); }); });
+  on('[data-job]', el => re(setJob(el.dataset.job)));
+  on('[data-a=close]', () => { hide(); WS.tab = G.run.job === 'none' ? 'job' : 'gun'; G.mode = 'play'; G.mag = G.mag || {}; G.run.guns.forEach((g, i) => { if (g && G.mag[i] === undefined) G.mag[i] = magSize(i); }); });
 }
 // 밤을 마친 아침: 결과
 export function showDawn() {
@@ -192,7 +205,7 @@ let dockKey = '';
 export function syncDock() {
   const show2 = G.mode === 'play' && G.phase === 'day' && G.p && !G.p.dead && !uiOpen();
   const b = G.build, r = G.run;
-  const key = !show2 ? '' : b ? `b|${b.type}|${b.remove}|${Object.values(r.mats).join(',')}|${(G.allies || []).length}|${view.W > 700}` : `d|${view.W > 700}`;
+  const tch = !!window.__touch?.(), key = !show2 ? '' : b ? `b|${b.type}|${b.remove}|${Object.values(r.mats).join(',')}|${(G.allies || []).length}|${view.W > 700}|${tch}` : `d|${view.W > 700}|${tch}`;
   if (key === dockKey) return;
   dockKey = key;
   if (!show2) { dock.innerHTML = ''; dock.className = ''; return; }
@@ -204,7 +217,7 @@ export function syncDock() {
     dock.className = 'show build';
     dock.innerHTML = `<div class="bitems">${STRUCT_ORDER.map(k => { const d = STRUCTS[k], c = structCost(k); return `<button data-b="${k}" class="${!b.remove && b.type === k ? 'on' : ''} ${canPay(c) ? '' : 'poor'}">${pc ? `<kbd>${d.key}</kbd> ` : ''}${d.ko}<small>${costHtml(c)}</small></button>`; }).join('')}</div>
       <div class="bacts"><button data-d="rm" class="${b.remove ? 'on' : ''}">철거${pc ? ' <kbd>X</kbd>' : ''}</button>${pc ? '' : '<button class="primary" data-d="place">여기에 설치</button>'}<button data-d="close">닫기${pc ? ' <kbd>B</kbd>' : ''}</button></div>
-      <div class="bhint">${pc ? '클릭: 설치 (끌면 연달아) · 오른쪽 클릭: 철거 · 노란 원 안에만 지을 수 있어요' : '움직이는 방향 앞 칸에 지어요 · 노란 원 안에만'}</div>`;
+      <div class="bhint">${pc ? '조준점이 가리키는 바닥에 클릭: 설치 (끌면 연달아) · 오른쪽 클릭: 철거 · 노란 원 안에만' : '조준점이 가리키는 바닥에 지어요 (쏘기 버튼) · 노란 원 안에만'}</div>`;
   }
   dock.querySelectorAll('button').forEach(el => el.addEventListener('click', e => {
     e.stopPropagation(); sfx.ui();
