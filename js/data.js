@@ -8,7 +8,7 @@ export const MAP = 120; // 120x120 칸
 export const DIFFICULTY = {
   easy:   { ko: '쉬움',   desc: '좀비가 약하고 적어요. 죽으면 그 밤을 다시 해요.', zhp: 0.7, zdmg: 0.6, count: 0.8, coin: 1.3, death: 'day' },
   normal: { ko: '보통',   desc: '죽으면 마지막 저장(10번째 밤마다)으로 돌아가요.', zhp: 1, zdmg: 1, count: 1, coin: 1, death: 'cp' },
-  hard:   { ko: '어려움', desc: '좀비가 많고 세요. 죽으면 저장 지점으로, 돈 절반을 잃어요.', zhp: 1.3, zdmg: 1.35, count: 1.3, coin: 0.9, death: 'cp-loss' },
+  hard:   { ko: '어려움', desc: '좀비가 많고 세요. 죽으면 저장 지점으로, 재료 절반을 잃어요.', zhp: 1.3, zdmg: 1.35, count: 1.3, coin: 0.9, death: 'cp-loss' },
 };
 export function nightLen(n) { return Math.min(110, 60 + n * 0.6); }
 
@@ -40,20 +40,68 @@ export const BOSSES = {
   100: { id: 'mutant',   ko: '변이체',        scale: 1.7, hp: 7000 },
 };
 
-// 무기. 탄약은 무한, 탄창과 재장전만 있음. price: 탐조등 상점 가격
-export const WEAPONS = {
-  pistol:  { ko: '권총',       dmg: 20, rate: 0.18, mag: 12, reload: 0.8, spread: 0.04, speed: 440, price: 0,    desc: '기본 총. 무난해요.' },
-  bat:     { ko: '야구방망이', melee: true, dmg: 30, rate: 0.38, range: 26, arc: 1.9, knock: 150, price: 0, desc: '탄약 걱정 없는 한 방. 넓게 휘둘러요.' },
-  smg:     { ko: '기관단총',   dmg: 11, rate: 0.065, mag: 34, reload: 1.1, spread: 0.12, speed: 440, price: 300,  desc: '빗발치는 연사.' },
-  shotgun: { ko: '산탄총',     dmg: 13, rate: 0.6, mag: 6, reload: 1.2, spread: 0.32, speed: 380, pellets: 8, knock: 170, price: 450, desc: '가까운 무리를 날려 버려요.' },
-  axe:     { ko: '소방도끼',   melee: true, dmg: 70, rate: 0.5, range: 30, arc: 2.2, knock: 220, price: 500, desc: '묵직하게 휘둘러 주변을 쓸어요.' },
-  rifle:   { ko: '돌격소총',   dmg: 30, rate: 0.1, mag: 30, reload: 1.3, spread: 0.035, speed: 620, pierce: 2, price: 800, desc: '세고 빠르고 2마리를 꿰뚫어요.' },
-  flame:   { ko: '화염방사기', dmg: 6, rate: 0.035, mag: 80, reload: 1.6, spread: 0.2, speed: 220, flame: true, price: 1200, desc: '앞쪽을 불바다로. 계속 타요.' },
-  minigun: { ko: '미니건',     dmg: 14, rate: 0.045, mag: 120, reload: 2.2, spread: 0.08, speed: 600, slow: 0.6, price: 2000, desc: '멈추지 않는 탄막. 쏘는 동안 느려져요.' },
+// ---------- 재료 (좀비가 떨어뜨림) ----------
+export const MATS = {
+  scrap:   { ko: '고철',      col: '#c8c8d0' },
+  powder:  { ko: '화약',      col: '#e8a040' },
+  wire:    { ko: '전선',      col: '#4ab8f0' },
+  crystal: { ko: '변이 결정', col: '#c070ff' },
 };
-export const WEAPON_ORDER = ['pistol', 'bat', 'smg', 'shotgun', 'axe', 'rifle', 'flame', 'minigun'];
 
-// 탐조등 상점 강화 (돈)
+// ---------- 조립식 총: 몸체 + 총열 + 탄 + 부착물 ----------
+// 부품은 한 번 만들면 계속 가지고 있고, 아침마다 자유롭게 바꿔 끼울 수 있어요.
+export const PARTS = {
+  body: {
+    pistol:   { ko: '권총',       cost: null, dmg: 20, rate: 0.18, mag: 12, reload: 0.8, spread: 0.04, speed: 440, len: 7, desc: '기본 몸체. 무난해요.' },
+    smg:      { ko: '기관단총',   cost: { scrap: 150, wire: 10 }, dmg: 11, rate: 0.065, mag: 34, reload: 1.1, spread: 0.12, speed: 440, len: 9, desc: '빗발치는 연사.' },
+    shotgun:  { ko: '산탄총',     cost: { scrap: 200, powder: 15 }, dmg: 13, rate: 0.6, mag: 6, reload: 1.2, spread: 0.32, speed: 380, pellets: 7, knock: 170, len: 11, desc: '가까운 무리를 날려 버려요.' },
+    rifle:    { ko: '소총',       cost: { scrap: 350, powder: 20, wire: 15 }, dmg: 30, rate: 0.11, mag: 30, reload: 1.3, spread: 0.035, speed: 620, pierce: 2, len: 12, desc: '세고 빠르고 2마리를 꿰뚫어요.' },
+    launcher: { ko: '유탄발사기', cost: { scrap: 450, powder: 40 }, dmg: 45, rate: 0.7, mag: 4, reload: 1.6, spread: 0.03, speed: 300, blast: 34, len: 10, desc: '맞으면 펑! 무리에 딱.' },
+    flamer:   { ko: '화염방사기', cost: { scrap: 500, powder: 30, wire: 25 }, dmg: 6, rate: 0.035, mag: 80, reload: 1.6, spread: 0.2, speed: 220, flame: true, len: 10, desc: '앞쪽을 불바다로. 계속 타요.' },
+    gatling:  { ko: '개틀링',     cost: { scrap: 900, wire: 50, crystal: 3 }, dmg: 14, rate: 0.045, mag: 120, reload: 2.2, spread: 0.08, speed: 600, slow: 0.6, len: 13, desc: '멈추지 않는 탄막. 쏘는 동안 느려져요.' },
+  },
+  barrel: {
+    std:   { ko: '기본 총열', pre: '',      cost: null, desc: '변화 없음' },
+    long:  { ko: '긴 총열',   pre: '긴총열', cost: { scrap: 120 }, dmg: 1.25, speed: 1.3, spread: 0.5, rate: 1.1, desc: '피해 +25%, 정확하고 멀리. 조금 느리게 쏴요.' },
+    short: { ko: '짧은 총열', pre: '짧은총열', cost: { scrap: 100 }, rate: 0.75, spread: 1.5, dmg: 0.9, desc: '연사 +33%, 대신 퍼져요.' },
+    twin:  { ko: '쌍열 총열', pre: '쌍열',   cost: { scrap: 250, wire: 15 }, extra: 1, mag: 0.8, desc: '한 번에 1발 더! 탄창 -20%.' },
+  },
+  ammo: {
+    normal: { ko: '일반탄', pre: '',     cost: null, desc: '변화 없음' },
+    fire:   { ko: '불꽃탄', pre: '불꽃', cost: { powder: 25 }, desc: '맞은 좀비가 불타요.' },
+    shock:  { ko: '전기탄', pre: '전기', cost: { wire: 30 }, desc: '전기가 옆 좀비 2마리에게 튀어요.' },
+    boom:   { ko: '폭발탄', pre: '폭발', cost: { scrap: 100, powder: 50 }, rate: 1.15, desc: '맞으면 작게 터져요. 조금 느리게 쏴요.' },
+    ice:    { ko: '얼음탄', pre: '얼음', cost: { wire: 20, crystal: 1 }, desc: '맞은 좀비가 2초 동안 느려져요.' },
+    ap:     { ko: '관통탄', pre: '관통', cost: { scrap: 150, powder: 15 }, pierce: 2, desc: '2마리 더 꿰뚫고 방탄조끼도 뚫어요.' },
+  },
+  att: {
+    none:  { ko: '없음',        cost: null, desc: '변화 없음' },
+    laser: { ko: '레이저 조준', cost: { scrap: 60, wire: 20 }, spread: 0.4, crit: 0.1, desc: '탄이 덜 퍼지고 치명타 +10%.' },
+    drum:  { ko: '큰 탄창',     cost: { scrap: 140 }, mag: 1.6, desc: '탄창 +60%.' },
+    grip:  { ko: '빠른 손잡이', cost: { scrap: 90, wire: 10 }, reload: 0.6, desc: '재장전 -40%.' },
+    chip:  { ko: '흡혈 칩',     cost: { wire: 20, crystal: 2 }, vamp: 1, desc: '이 총으로 잡을 때마다 체력 +1.' },
+  },
+};
+export const PART_KINDS = [['body', '몸체'], ['barrel', '총열'], ['ammo', '탄'], ['att', '부착물']];
+export const MELEES = {
+  bat:      { ko: '야구방망이', cost: null, dmg: 30, rate: 0.38, range: 26, arc: 1.9, knock: 150, desc: '넓게 휘두르는 기본 근접 무기.' },
+  axe:      { ko: '소방도끼',   cost: { scrap: 200 }, dmg: 70, rate: 0.5, range: 30, arc: 2.2, knock: 220, desc: '묵직하게 주변을 쓸어요.' },
+  chainsaw: { ko: '전기톱',     cost: { scrap: 500, wire: 30, crystal: 1 }, dmg: 24, rate: 0.1, range: 24, arc: 1.5, knock: 40, desc: '붙잡고 갈아 버려요.' },
+};
+export const GUN_SLOTS = 3;
+
+// 숨은 전설 조합: 맞추면 이름이 바뀌고 특별한 힘이 생겨요. (빈 칸은 아무 부품이나)
+export const LEGENDS = [
+  { id: 'dragon',  ko: '용의 숨결',     body: 'shotgun', barrel: 'twin',  ammo: 'fire',  dmg: 1.4, pellets: 3, hint: '산탄총에 불을 두 배로', desc: '피해 +40%, 산탄 +3' },
+  { id: 'thunder', ko: '번개 저격총',   body: 'rifle',   barrel: 'long',  ammo: 'shock', att: 'laser', dmg: 1.5, chain: 2, hint: '멀리 보는 소총에 번개를', desc: '피해 +50%, 전기가 2마리 더 튐' },
+  { id: 'blizzard',ko: '눈보라',        body: 'smg',     barrel: 'short', ammo: 'ice',   rate: 0.85, dmg: 1.2, hint: '짧고 빠르게, 차갑게', desc: '연사 +18%, 피해 +20%' },
+  { id: 'doom',    ko: '종말의 포',     body: 'launcher',barrel: 'twin',  ammo: 'boom',  blast: 1.6, hint: '폭발을 두 배로 쏘면', desc: '폭발 범위 +60%' },
+  { id: 'inferno', ko: '지옥불',        body: 'flamer',  barrel: 'long',  ammo: 'fire',  dmg: 1.3, speed: 1.4, hint: '불을 더 멀리, 더 뜨겁게', desc: '피해 +30%, 사거리 +40%' },
+  { id: 'vampire', ko: '흡혈귀 쌍권총', body: 'pistol',  barrel: 'twin',  att: 'chip',   dmg: 1.6, vamp: 2, hint: '두 자루의 권총이 피를 마시면', desc: '피해 +60%, 흡혈 +2' },
+  { id: 'storm',   ko: '천둥 개틀링',   body: 'gatling', barrel: 'short', ammo: 'shock', noslow: true, hint: '쉬지 않는 총에 짧은 번개', desc: '쏘는 동안 안 느려짐' },
+];
+
+// 작업대 강화 (고철)
 export const UPGRADES = {
   dmg:    { ko: '총기 개조',     max: 8, base: 120, step: 100, desc: l => `모든 공격 피해 +${l * 10}%` },
   vest:   { ko: '방탄 조끼',     max: 8, base: 100, step: 90,  desc: l => `최대 체력 ${100 + l * 20}` },
@@ -79,7 +127,7 @@ export const PERKS = {
   boots:   { ko: '날쌘 발',     desc: '이동 속도 +10%', max: 3 },
   roll:    { ko: '구르기 달인', desc: '구르기 쿨타임 -25%, 구르며 부딪친 좀비에게 피해', max: 3 },
   boom:    { ko: '폭발탄',      desc: '처치한 좀비가 12% 확률로 폭발', max: 3 },
-  magnet:  { ko: '자석',        desc: '돈 줍는 범위 크게 증가', max: 2 },
+  magnet:  { ko: '자석',        desc: '재료 줍는 범위 크게 증가', max: 2 },
   thorns:  { ko: '가시 갑옷',   desc: '맞으면 주변 좀비에게 피해', max: 2 },
   regen:   { ko: '회복력',      desc: '초당 체력 0.6 회복', max: 3 },
   fire:    { ko: '불타는 탄',   desc: '맞은 좀비가 불타요', max: 2 },
@@ -94,7 +142,7 @@ export const OPENING = [
 
 export const CONTROLS_PC = [
   ['W A S D', '이동'], ['마우스', '조준 (손전등도 그쪽을 비춰요)'], ['왼쪽 클릭', '공격 / 사격 (누르고 있기)'], ['Space · Shift', '구르기 (잠깐 무적)'],
-  ['오른쪽 클릭 · Q', '수류탄'], ['R', '재장전'], ['1~8 · 휠', '무기 바꾸기'], ['Esc', '일시정지'],
+  ['오른쪽 클릭 · Q', '수류탄'], ['R', '재장전'], ['1~3 총 · 4 근접 · 휠', '무기 바꾸기'], ['Esc', '일시정지'],
 ];
 export const CONTROLS_TOUCH = [
   ['왼쪽 조이스틱', '이동'], ['공격', '가까운 좀비 자동 조준 · 누르고 있기'], ['구르기', '잠깐 무적'], ['수류탄', '던지기'], ['무기', '무기 바꾸기'],

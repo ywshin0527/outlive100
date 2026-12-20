@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0d0d12">
 <title>OUTLIVE 100</title>
-<meta name="claude:search" content="OUTLIVE 100 is a top-down 2D pixel-art zombie action shooter. Every night hordes swarm a floodlight in the city plaza: shoot, swing and roll through them, earn coins and XP from kills, pick level-up perks, buy weapons and upgrades in the dawn shop, fight a boss every 10th night, and survive 100 nights. Easy/normal/hard, checkpoints every 10 nights, keyboard+mouse and touch controls.">
+<meta name="claude:search" content="OUTLIVE 100 is a top-down 2D pixel-art zombie action shooter. Every night hordes swarm a floodlight in the city plaza: shoot, swing and roll through them, earn coins and XP from kills, pick level-up perks, assemble custom guns from bodies, barrels, ammo types and attachments at the dawn workbench using materials dropped by zombies, discover hidden legendary combos, fight a boss every 10th night, and survive 100 nights. Easy/normal/hard, checkpoints every 10 nights, keyboard+mouse and touch controls.">
 <style>
   :root { --font: "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", "WenQuanYi Zen Hei", sans-serif; --ac: #ffd84a; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -111,6 +111,17 @@
   .dead h2 { font-size: 34px; color: #ff7a6a; }
   .dead button { margin: 6px; }
   @keyframes fadein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .mats { display: flex; flex-wrap: wrap; gap: 14px; font-size: 15px; margin: 4px 0 8px; } .mats b { margin-left: 4px; } .mats i { font-style: normal; color: #7fe07a; font-size: 12px; margin-left: 3px; }
+  .gslots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
+  .gslots button { padding: 10px 8px; font-size: 14px; text-align: left; } .gslots button small { display: block; color: #889; font-size: 11px; }
+  .gslots button.sel { border-color: var(--ac); background: rgba(255, 216, 74, 0.14); } .gslots button.leg, .gname.leg { color: var(--ac); }
+  .gname { font-size: 18px; font-weight: bold; margin: 4px 0; } .gstat { color: #aab; font-size: 13px; margin-bottom: 6px; }
+  .kind { margin: 6px 0 2px; } .kind > span { color: var(--ac); font-size: 14px; } .kind small { color: #99a; margin-left: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .chip { padding: 6px 10px; font-size: 13px; border-radius: 8px; line-height: 1.25; text-align: left; } .chip small { display: block; font-size: 11px; color: #99a; }
+  .chip.on { background: var(--ac); color: #1a1408; border-color: var(--ac); } .chip.on small { color: #4a3a10; }
+  .chip.lock { border-style: dashed; } .chip .need.no { color: #ff8a7a; } .chip .need.ok { color: #9fe09a; }
+  @media (max-height: 560px) { .box.tall { height: auto; max-height: 96vh; display: block; } .box.tall .list, .box.tall .tabbody { overflow: visible; } .box h2 { font-size: 20px; } }
   @media (max-width: 600px) { .box { padding: 16px; } button { font-size: 15px; } .row { flex-wrap: wrap; } }
 </style>
 </head>

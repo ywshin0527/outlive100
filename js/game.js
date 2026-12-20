@@ -1,5 +1,5 @@
 // OUTLIVE 100 — 게임 핵심 (액션판): 매일 밤 탐조등으로 몰려오는 좀비와 싸우기
-import { TILE, MAP, TOTAL_NIGHTS, DIFFICULTY, ZOMBIES, BOSSES, WEAPONS, WEAPON_ORDER, UPGRADES, PERKS, lightR, nightLen } from './data.js';
+import { TILE, MAP, TOTAL_NIGHTS, DIFFICULTY, ZOMBIES, BOSSES, MATS, PARTS, MELEES, LEGENDS, GUN_SLOTS, UPGRADES, PERKS, lightR, nightLen } from './data.js';
 import { World, CENTER } from './world.js';
 import { sfx } from './audio.js';
 
@@ -21,7 +21,9 @@ export function clearRun() { try { localStorage.removeItem(SAVE); } catch (e) { 
 export function loadRun() { try { const s = JSON.parse(localStorage.getItem(SAVE)); G.cp = s.cp; G.dayStart = s.dayStart; G.run = snap(s.dayStart); return true; } catch (e) { return false; } }
 
 export function newRun(diffKey) {
-  G.run = { diffKey, seed: randi(1, 1e9), night: 1, coins: 0, weapons: ['pistol', 'bat'], wpn: 'pistol', up: {}, perks: {}, lvl: 1, xp: 0, kills: 0, best: 0, time: 0 };
+  G.run = { diffKey, seed: randi(1, 1e9), night: 1, mats: { scrap: 0, powder: 0, wire: 0, crystal: 0 },
+    own: { body: ['pistol'], barrel: ['std'], ammo: ['normal'], att: ['none'], melee: ['bat'] },
+    guns: [{ body: 'pistol', barrel: 'std', ammo: 'normal', att: 'none' }, null, null], melee: 'bat', wpn: 0, up: {}, perks: {}, lvl: 1, xp: 0, kills: 0, best: 0, time: 0 };
   G.cp = snap(G.run); G.dayStart = snap(G.run); persist();
 }
 
@@ -35,7 +37,56 @@ export function stat() {
     genMax: 300 + 150 * U('armor'), lightR: lightR(U('light')), nades: 2 + U('nade') + 2 * P('nade'), nadeR: 50 * (1 + 0.2 * P('nade')), torchLen: 120,
   };
 }
-export function magSize(id) { return Math.round((WEAPONS[id].mag || 0) * stat().mag); }
+// ---------- 조립식 총 ----------
+const KINDS = ['body', 'barrel', 'ammo', 'att'];
+export function legendOf(g) { return g ? LEGENDS.find(L => KINDS.every(k => !L[k] || L[k] === g[k])) || null : null; }
+export function gunName(g) {
+  if (!g) return '비어 있음';
+  const L = legendOf(g); if (L) return L.ko;
+  return [PARTS.ammo[g.ammo].pre, PARTS.barrel[g.barrel].pre, PARTS.body[g.body].ko].filter(Boolean).join(' ');
+}
+export function gunStat(g) {
+  const b = PARTS.body[g.body], br = PARTS.barrel[g.barrel], am = PARTS.ammo[g.ammo], at = PARTS.att[g.att], L = legendOf(g) || {};
+  return {
+    ko: gunName(g), legend: L.ko ? L : null, body: g.body, len: b.len,
+    dmg: b.dmg * (br.dmg || 1) * (L.dmg || 1), rate: b.rate * (br.rate || 1) * (am.rate || 1) * (L.rate || 1),
+    mag: Math.max(1, Math.round(b.mag * (br.mag || 1) * (at.mag || 1))), reload: b.reload * (at.reload || 1),
+    spread: b.spread * (br.spread || 1) * (at.spread || 1), speed: b.speed * (br.speed || 1) * (L.speed || 1),
+    pellets: b.pellets ? b.pellets + (L.pellets || 0) : 0, extra: br.extra || 0, knock: b.knock || 40,
+    pierce: (b.pierce || 1) + (am.pierce || 0), ap: g.ammo === 'ap', blast: b.blast ? b.blast * (L.blast || 1) : 0, flame: !!b.flame,
+    slow: L.noslow ? 0 : b.slow || 0, crit: at.crit || 0, vamp: (at.vamp || 0) + (L.vamp || 0),
+    burn: g.ammo === 'fire', shock: g.ammo === 'shock' ? 2 + (L.chain || 0) : 0, boomAmmo: g.ammo === 'boom' ? 20 * (L.blast || 1) : 0, ice: g.ammo === 'ice',
+  };
+}
+export function curW() {
+  const r = G.run, g = r.wpn === 'm' ? null : r.guns[r.wpn];
+  return g ? gunStat(g) : { ...MELEES[r.melee], melee: true, id: r.melee };
+}
+export function slotList() { const r = G.run, l = []; r.guns.forEach((g, i) => { if (g) l.push(i); }); l.push('m'); return l; }
+export function magSize(slot) { const g = slot === 'm' ? null : G.run.guns[slot]; return g ? Math.round(gunStat(g).mag * stat().mag) : 0; }
+export const canPay = c => !c || Object.entries(c).every(([k, v]) => (G.run.mats[k] || 0) >= v);
+function pay(c) { for (const [k, v] of Object.entries(c || {})) G.run.mats[k] -= v; }
+export function craftPart(kind, id) {
+  const run = G.run, def = kind === 'melee' ? MELEES[id] : PARTS[kind][id];
+  if (run.own[kind].includes(id)) return null;
+  if (!canPay(def.cost)) return '재료가 부족해요';
+  pay(def.cost); run.own[kind].push(id); sfx.craft(); persistShop(); return null;
+}
+export function setPart(slot, kind, id) {
+  const run = G.run;
+  if (kind === 'melee') { if (run.own.melee.includes(id)) run.melee = id; persistShop(); return null; }
+  if (!run.own[kind].includes(id)) return null;
+  const g = run.guns[slot] || (run.guns[slot] = { body: 'pistol', barrel: 'std', ammo: 'normal', att: 'none' });
+  const was = legendOf(g); g[kind] = id; sfx.cock();
+  const L = legendOf(g); let msg = null;
+  if (L && L !== was) {
+    const m = loadMeta(); m.legends = m.legends || []; const isNew = !m.legends.includes(L.id);
+    if (isNew) { m.legends.push(L.id); saveMeta(m); } sfx.level();
+    msg = `★ 전설 무기${isNew ? ' 발견' : ''}! 「${L.ko}」 — ${L.desc}`;
+  }
+  persistShop(); return msg;
+}
+export function clearSlot(slot) { const run = G.run; if (slot === 0) return; run.guns[slot] = null; if (run.wpn === slot) run.wpn = 0; persistShop(); }
 export function genLightR() { return G.genHp > 0 ? stat().lightR : 36; }
 export function inLight(x, y, pad = 0) { return dist(x, y, GEN.x, GEN.y) < genLightR() + pad; }
 export const upCost = id => UPGRADES[id].base + UPGRADES[id].step * U(id);
@@ -48,7 +99,8 @@ export function startNight() {
   G.world.rebuildSolid([]);
   const st = stat();
   G.p = { x: CENTER + 8, y: CENTER + 40, vx: 0, vy: 0, face: 1, dir: 'down', aim: -Math.PI / 2, inv: 0, roll: 0, rollCd: 0, rx: 0, ry: 0, atkCd: 0, swing: 0, reload: 0, frame: 0, anim: 0, hurtT: 0, dead: false, recoil: 0, r: 5, hp: st.hpMax };
-  G.mag = {}; for (const id of run.weapons) G.mag[id] = magSize(id);
+  if (run.wpn !== 'm' && !run.guns[run.wpn]) run.wpn = slotList()[0];
+  G.mag = {}; run.guns.forEach((g, i) => { if (g) G.mag[i] = magSize(i); });
   G.nades = st.nades; G.genHp = st.genMax;
   G.zs = []; G.bullets = []; G.eshots = []; G.items = []; G.parts = []; G.nums = []; G.gas = []; G.decals = []; G.nadesL = []; G.flashes = [];
   G.shadow = null; G.bossE = null; G.bossSpawned = false;
@@ -56,7 +108,7 @@ export function startNight() {
   G.cam = { x: G.p.x - 240, y: G.p.y - 135 };
   G.phaseT = 0; G.len = nightLen(run.night); G.red = run.night % 10 === 0;
   G.shake = 0; G.hitstop = 0; G.slow = 0; G.combo = 0; G.comboT = 0; G.spawnT = 1.5; G.flowT = 0; G.levelUps = 0; G.bossWeak = false;
-  G.nightKills = 0; G.nightCoins = 0; G.dark = 0.88;
+  G.nightKills = 0; G.nightMats = { scrap: 0, powder: 0, wire: 0, crystal: 0 }; G.dark = 0.88;
   G.genField = G.world.flowTo(61, 61); G.pField = null;
   G.banner = { t: 3, big: `${run.night}번째 밤`, small: G.red ? '붉은 밤 — 보스가 온다!' : run.night === 1 ? '탐조등으로 몰려오는 좀비를 막아라!' : `${Math.round(G.len)}초 버티기` };
   G.mode = 'play';
@@ -82,6 +134,7 @@ export function spawnZ(type, x, y, opt = {}) {
 export function hurtZ(z, dmg, kx = 0, ky = 0, o = {}) {
   if (z.dead) return;
   if (z.d.armor && !o.pierce && !o.boom) dmg *= 1 - z.d.armor;
+  if (o.ice) z.slowT = z.boss ? 0.8 : 2;
   if (inLight(z.x, z.y)) dmg *= 1 + 0.04 * U('light') + 0.1;
   if (z.boss && G.phaseT >= G.len) dmg *= 3; // 새벽빛에 약해진 보스
   z.hp -= dmg; z.flash = 0.08;
@@ -99,19 +152,27 @@ function killZ(z, o = {}) {
   const run = G.run;
   run.kills++; G.nightKills++;
   G.combo = G.comboT > 0 ? G.combo + 1 : 1; G.comboT = 2.5; G.comboPop = 1; run.best = Math.max(run.best || 0, G.combo);
-  if (P('vamp')) G.p.hp = Math.min(stat().hpMax, G.p.hp + P('vamp'));
+  if (P('vamp') || o.vamp) G.p.hp = Math.min(stat().hpMax, G.p.hp + P('vamp') + (o.vamp || 0));
   G.parts.push({ corpse: true, type: z.type, x: z.x, y: z.y, t: 8, sc: z.sc, face: z.face });
   for (let i = 0; i < 12; i++) G.parts.push({ x: z.x, y: z.y - 4, vx: rand(-130, 130), vy: rand(-130, 130), t: rand(0.3, 0.6), col: z.type === 'plague' ? '#9ab83a' : '#7a2424', fr: 5 });
   G.decals.push({ x: z.x, y: z.y, r: rand(4, 8) * z.sc, col: z.type === 'plague' ? 'rgba(120,150,40,0.5)' : 'rgba(110,20,20,0.5)', t: 60 });
   if (z.d.gas) G.gas.push({ x: z.x, y: z.y, r: 26, t: 4 });
   if (P('boom') && !o.boom && Math.random() < 0.12 * P('boom')) explode(z.x, z.y, 36, 40 * stat().dmg);
-  const coins = Math.max(1, Math.round((z.boss ? 150 : z.d.hp / 20) * G.diff.coin));
-  for (let i = 0; i < Math.min(coins, 10); i++) G.items.push({ res: 'coin', v: Math.ceil(coins / Math.min(coins, 10)), x: z.x, y: z.y, vx: rand(-80, 80), vy: rand(-80, 80), t: 0 });
+  const sc = Math.max(1, Math.round((z.boss ? 150 : z.d.hp / 20) * G.diff.coin)), k = Math.min(sc, 8);
+  for (let i = 0; i < k; i++) drop('scrap', Math.ceil(sc / k), z.x, z.y);
+  const tough = z.type === 'police' || z.type === 'soldier' || z.type === 'fat';
+  if (z.boss) { drop('powder', 25, z.x, z.y); drop('wire', 25, z.x, z.y); drop('crystal', 3, z.x, z.y); }
+  else {
+    if (Math.random() < (tough ? 0.45 : 0.1)) drop('powder', tough ? randi(1, 3) : 1, z.x, z.y);
+    if (Math.random() < (z.type === 'drowned' || z.type === 'screamer' ? 0.5 : 0.1)) drop('wire', randi(1, 2), z.x, z.y);
+    if (Math.random() < (z.type === 'leader' ? 1 : 0.004)) drop('crystal', 1, z.x, z.y);
+  }
   if (Math.random() < (z.boss ? 1 : 0.025)) G.items.push({ res: 'med', x: z.x, y: z.y, vx: rand(-40, 40), vy: rand(-40, 40), t: 0 });
   if (Math.random() < (z.type === 'soldier' ? 0.3 : 0.02)) G.items.push({ res: 'nade', x: z.x, y: z.y, vx: rand(-40, 40), vy: rand(-40, 40), t: 0 });
   gainXp(z.boss ? 80 : Math.max(1, Math.round(z.d.hp / 18)));
   if (z.boss) bossDown(z);
 }
+function drop(res, v, x, y) { G.items.push({ res, v, x, y, vx: rand(-80, 80), vy: rand(-80, 80), t: 0 }); }
 export function gainXp(n) { const run = G.run; run.xp += n; while (run.xp >= xpNeed()) { run.xp -= xpNeed(); run.lvl++; G.levelUps++; sfx.level(); } }
 export function xpNeed() { return 10 + G.run.lvl * 8; }
 export function perkChoices() {
@@ -123,12 +184,12 @@ export function takePerk(k) {
   G.run.perks[k] = P(k) + 1;
   if (k === 'heart') G.p.hp = stat().hpMax;
   if (k === 'nade') G.nades += 2;
-  if (k === 'mag') for (const id of G.run.weapons) G.mag[id] = magSize(id);
+  if (k === 'mag') G.run.guns.forEach((g, i) => { if (g) G.mag[i] = magSize(i); });
 }
 
 function updateZ(z, dt) {
   const p = G.p;
-  z.t += dt; z.flash -= dt; z.atkCd -= dt; z.spCd -= dt;
+  z.t += dt; z.flash -= dt; z.atkCd -= dt; z.spCd -= dt; if (z.slowT > 0) z.slowT -= dt;
   if (z.burn > 0) { z.burn -= dt; z.burnT = (z.burnT || 0) - dt; if (z.burnT <= 0) { z.burnT = 0.3; hurtZ(z, 4 * stat().dmg, 0, 0, { quiet: true }); if (Math.random() < 0.7) G.parts.push({ x: z.x + rand(-4, 4), y: z.y - rand(0, 10), vx: 0, vy: -30, t: 0.4, col: '#ff9a3a', fr: 1 }); } if (z.dead) return; }
   if (z.stun > 0) { z.stun -= dt; z.vx *= 0.85; z.vy *= 0.85; moveC(z, dt); return; }
   const dp = dist(z.x, z.y, p.x, p.y);
@@ -152,7 +213,7 @@ function updateZ(z, dt) {
     }
   } else if (reach && z.atkCd <= 0 && z.d.dmg > 0) z.atk = 0.4;
   let buff = 1; for (const l of G.leaders) if (l !== z && dist(l.x, l.y, z.x, z.y) < 90) buff = 1.35;
-  const sp = z.d.sp * z.speedMul * buff * (inLight(z.x, z.y) ? 0.8 : 1) * (G.genHp <= 0 ? 1.2 : 1) * (z.boss ? 1.3 : 1);
+  const sp = z.d.sp * z.speedMul * buff * (inLight(z.x, z.y) ? 0.8 : 1) * (G.genHp <= 0 ? 1.2 : 1) * (z.boss ? 1.3 : 1) * (z.slowT > 0 ? 0.45 : 1);
   if (reach && !z.atk) { mx *= 0.2; my *= 0.2; }
   for (const o of G.zs) { if (o === z || o.dead) continue; const dx = z.x - o.x, dy = z.y - o.y, d2 = dx * dx + dy * dy, rr = z.r + o.r; if (d2 < rr * rr && d2 > 0.01) { const d = Math.sqrt(d2); z.x += dx / d * (rr - d) * 0.3; z.y += dy / d * (rr - d) * 0.3; } }
   z.vx += (mx * sp - z.vx) * Math.min(1, dt * 8); z.vy += (my * sp - z.vy) * Math.min(1, dt * 8);
@@ -219,14 +280,18 @@ function hurtGen(dmg) {
   G.genHp -= dmg; G.genHit = 0.2; sfx.break();
   if (G.genHp <= 0) { G.genHp = 0; G.banner = { t: 3, big: '발전기가 부서졌다!', small: '빛이 꺼졌어요. 좀비가 빨라져요 — 끝까지 버텨요!' }; G.shake = 8; sfx.boom(); }
 }
-export function switchWeapon(dirOrId) {
-  const run = G.run, list = WEAPON_ORDER.filter(id => run.weapons.includes(id));
-  const id = typeof dirOrId === 'string' ? dirOrId : list[(list.indexOf(run.wpn) + dirOrId + list.length) % list.length];
-  if (!run.weapons.includes(id) || id === run.wpn) return;
-  run.wpn = id; G.p.reload = 0; G.p.atkCd = Math.max(G.p.atkCd, 0.12); sfx.cock();
+export function switchWeapon(dir) {
+  const run = G.run, list = slotList(), i = list.indexOf(run.wpn);
+  selectSlot(list[((i < 0 ? 0 : i) + dir + list.length) % list.length], true);
+}
+export function selectSlot(slot, raw) {
+  const run = G.run; if (!raw) slot = slot === 4 ? 'm' : slot - 1;
+  if (slot !== 'm' && !run.guns[slot]) return;
+  if (slot === run.wpn) return;
+  run.wpn = slot; G.p.reload = 0; G.p.atkCd = Math.max(G.p.atkCd, 0.12); sfx.cock();
 }
 export function startReload() {
-  const p = G.p, id = G.run.wpn, w = WEAPONS[id]; if (w.melee || p.reload > 0 || G.mag[id] >= magSize(id)) return;
+  const p = G.p, id = G.run.wpn, w = curW(); if (w.melee || p.reload > 0 || G.mag[id] >= magSize(id)) return;
   p.reload = w.reload * stat().reload; p.reloadMax = p.reload; sfx.reload();
 }
 
@@ -239,7 +304,7 @@ function updatePlayer(dt, inp) {
     let dx = inp.mx, dy = inp.my; if (!dx && !dy) { dx = Math.cos(p.aim); dy = Math.sin(p.aim); }
     const d = Math.hypot(dx, dy) || 1; p.rx = dx / d; p.ry = dy / d; p.roll = 0.24; p.rollCd = st.rollCd; p.inv = Math.max(p.inv, 0.3); sfx.dash(); p.rollHit = new Set();
   }
-  const w = WEAPONS[run.wpn];
+  const w = curW();
   if (p.roll > 0) {
     p.roll -= dt; p.vx = p.rx * 220; p.vy = p.ry * 220;
     G.parts.push({ x: p.x, y: p.y + 4, vx: 0, vy: 0, t: 0.25, col: '#c8c0b0', fr: 1 });
@@ -265,7 +330,7 @@ function updatePlayer(dt, inp) {
     if (d < st.magnet || it.vac) { const k = it.vac ? 10 : 6; it.vx += (p.x - it.x) * k * dt * 4; it.vy += (p.y - it.y) * k * dt * 4; }
     if (d < 11) {
       it.taken = true;
-      if (it.res === 'coin') { run.coins += it.v; G.nightCoins += it.v; sfx.coin(); }
+      if (MATS[it.res]) { run.mats[it.res] += it.v; G.nightMats[it.res] += it.v; sfx.coin(); if (it.res === 'crystal') num(p.x, p.y - 20, '변이 결정!', '#d090ff', true); }
       if (it.res === 'med') { p.hp = Math.min(st.hpMax, p.hp + 30); num(p.x, p.y - 20, '+30', '#7fe07a'); sfx.pickup(); }
       if (it.res === 'nade') { G.nades++; num(p.x, p.y - 20, '수류탄 +1', '#ffd84a'); sfx.pickup(); }
     }
@@ -288,24 +353,28 @@ function swing(w) {
 }
 function shoot(w) {
   const p = G.p, run = G.run, st = stat();
-  G.mag[run.wpn]--; p.atkCd = w.rate * st.rate; p.recoil = 2;
+  G.mag[run.wpn]--; p.atkCd = w.rate * st.rate; p.recoil = w.blast ? 4 : 2;
   const tx = p.x + Math.cos(p.aim) * 10, ty = p.y - 3 + Math.sin(p.aim) * 10;
-  const n = (w.pellets || 1) + P('multi');
+  const n = (w.pellets || 1) + P('multi') + w.extra, fan = w.pellets ? 0 : 0.08;
   for (let i = 0; i < n; i++) {
-    const a = p.aim + (w.pellets ? 0 : (n > 1 ? 0.08 * (i - (n - 1) / 2) : 0)) + rand(-w.spread, w.spread), crit = Math.random() < st.crit;
+    const a = p.aim + fan * (i - (n - 1) / 2) + rand(-w.spread, w.spread), crit = Math.random() < st.crit + w.crit;
     const sp = w.speed * rand(0.9, 1.05);
-    G.bullets.push({ x: tx, y: ty, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, dmg: w.dmg * st.dmg * (crit ? 2.5 : 1), crit, pierce: (w.pierce || 1) + P('pierce'), life: w.flame ? 0.45 : w.pellets ? 0.35 : 0.8, knock: w.knock || 40, hit: new Set(), flame: w.flame, burn: w.flame || (P('fire') && Math.random() < 0.15 * P('fire')) });
+    G.bullets.push({ x: tx, y: ty, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, dmg: w.dmg * st.dmg * (crit ? 2.5 : 1), crit, pierce: w.blast ? 1 : w.pierce + P('pierce'),
+      life: w.flame ? 0.45 * (w.speed / 220) : w.pellets ? 0.35 : w.blast ? 1 : 0.8, knock: w.knock, hit: new Set(), flame: w.flame,
+      burn: w.flame || w.burn || (P('fire') && Math.random() < 0.15 * P('fire')), ap: w.ap, shock: w.shock, ice: w.ice, boomAmmo: w.boomAmmo, blast: w.blast, vamp: w.vamp,
+      col: w.legend ? '#ffd84a' : w.ice ? '#9ae8ff' : w.shock ? '#7ad0ff' : w.burn ? '#ff8a3a' : null });
   }
-  if (!w.flame) { G.flashes.push({ x: tx, y: ty, t: 0.06 }); G.parts.push({ x: p.x, y: p.y - 3, vx: -Math.sin(p.aim) * 50 + rand(-20, 20), vy: Math.cos(p.aim) * 50 + rand(-20, 20), t: 0.5, col: '#e8c050', fr: 8, shell: true }); }
-  G.shake = Math.max(G.shake, w.pellets ? 3.5 : w.flame ? 0.5 : 1.2);
-  (w.pellets ? sfx.shotgun : w.flame ? sfx.flame : w.rate < 0.1 ? sfx.smg : sfx.gun)();
+  if (!w.flame) { G.flashes.push({ x: tx, y: ty, t: 0.06 }); if (!w.blast) G.parts.push({ x: p.x, y: p.y - 3, vx: -Math.sin(p.aim) * 50 + rand(-20, 20), vy: Math.cos(p.aim) * 50 + rand(-20, 20), t: 0.5, col: '#e8c050', fr: 8, shell: true }); }
+  G.shake = Math.max(G.shake, w.pellets || w.blast ? 3.5 : w.flame ? 0.5 : 1.2);
+  (w.blast ? sfx.rocket : w.pellets ? sfx.shotgun : w.flame ? sfx.flame : w.rate < 0.1 ? sfx.smg : sfx.gun)();
   if (G.mag[run.wpn] <= 0) startReload();
 }
 function throwNade() {
   const p = G.p, a = p.aim; sfx.swing();
   G.nadesL.push({ x: p.x, y: p.y - 4, vx: Math.cos(a) * 230, vy: Math.sin(a) * 230, t: 0.9 });
 }
-export function explode(x, y, r, dmg) {
+export function explode(x, y, r, dmg, small) {
+  if (small) { G.parts.push({ boom: true, x, y, t: 0.25, r }); for (const z of G.zs) { if (z.dead) continue; const d = dist(z.x, z.y, x, y); if (d < r + z.r) hurtZ(z, dmg, (z.x - x) * 3, (z.y - y) * 3, { boom: true, quiet: true }); } return; }
   sfx.boom(); G.shake = Math.max(G.shake, 7); G.hitstop = Math.max(G.hitstop, 0.04);
   G.parts.push({ boom: true, x, y, t: 0.35, r });
   for (let i = 0; i < 22; i++) { const a = rand(0, 6.3), s = rand(60, 240); G.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: rand(0.3, 0.6), col: ['#ffd84a', '#ff8a3a', '#e04a3a', '#5a5a5a'][randi(0, 3)], fr: 4 }); }
@@ -324,7 +393,7 @@ function updateShadow(dt) {
   const d = dist(s.x, s.y, p.x, p.y), a = Math.atan2(s.y - p.y, s.x - p.x);
   let da = a - p.aim; da = Math.atan2(Math.sin(da), Math.cos(da));
   const lit = (d < stat().torchLen + 10 && Math.abs(da) < 0.45) || inLight(s.x, s.y);
-  if (lit) { s.exp += dt; if (s.exp > 0.6) { s.state = 'flee'; s.t = 1.2; s.vx = Math.cos(a) * 220; s.vy = Math.sin(a) * 220; sfx.scream(); num(s.x, s.y - 30, '끼에에!', '#c8b8ff', true); gainXp(10); G.run.coins += 20; num(p.x, p.y - 24, '+20', '#ffd84a'); } }
+  if (lit) { s.exp += dt; if (s.exp > 0.6) { s.state = 'flee'; s.t = 1.2; s.vx = Math.cos(a) * 220; s.vy = Math.sin(a) * 220; sfx.scream(); num(s.x, s.y - 30, '끼에에!', '#c8b8ff', true); gainXp(10); G.run.mats.scrap += 20; G.nightMats.scrap += 20; num(p.x, p.y - 24, '고철 +20', '#ddd'); } }
   if (inLight(p.x, p.y, 10)) { s.state = 'flee'; s.t = 1; s.vx = Math.cos(a) * 160; s.vy = Math.sin(a) * 160; return; }
   const sp = lit ? 15 : 60 + Math.min(40, run.night * 0.4);
   s.x -= Math.cos(a) * sp * dt; s.y -= Math.sin(a) * sp * dt;
@@ -338,16 +407,19 @@ function updateShots(dt) {
     if (b.flame) { b.vx *= 0.95; b.vy *= 0.95; }
     b.px = b.x; b.py = b.y; b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
     const tx = Math.floor(b.x / TILE), ty = Math.floor(b.y / TILE), s = w.inb(tx, ty) ? w.solid[w.i(tx, ty)] : 1;
-    if (s === 1) { b.dead = true; if (!b.flame) for (let i = 0; i < 3; i++) G.parts.push({ x: b.px, y: b.py, vx: rand(-60, 60), vy: rand(-60, 60), t: 0.15, col: '#ffe9a0', fr: 5 }); continue; }
+    if (s === 1) { b.dead = true; if (b.blast) explode(b.px, b.py, b.blast, b.dmg); if (!b.flame) for (let i = 0; i < 3; i++) G.parts.push({ x: b.px, y: b.py, vx: rand(-60, 60), vy: rand(-60, 60), t: 0.15, col: '#ffe9a0', fr: 5 }); continue; }
     for (const z of G.zs) {
       if (z.dead || b.hit.has(z)) continue;
       if (dist(b.x, b.y, z.x, z.y - 2) < z.r + (b.flame ? 5 : 2)) {
         b.hit.add(z); const d = Math.hypot(b.vx, b.vy) || 1;
-        hurtZ(z, b.dmg, b.vx / d * b.knock, b.vy / d * b.knock, { crit: b.crit, pierce: (b.pierce || 1) > 1, burn: b.burn, quiet: b.flame });
+        if (b.blast) { explode(b.x, b.y, b.blast, b.dmg); b.dead = true; break; }
+        hurtZ(z, b.dmg, b.vx / d * b.knock, b.vy / d * b.knock, { crit: b.crit, pierce: b.ap || (b.pierce || 1) > 1, burn: b.burn, quiet: b.flame, ice: b.ice, vamp: b.vamp });
+        if (b.shock) chain(z, b.dmg * 0.5, b.shock, b.hit);
+        if (b.boomAmmo) explode(b.x, b.y, b.boomAmmo, b.dmg * 0.5, true);
         if (--b.pierce <= 0) { b.dead = true; break; }
       }
     }
-    if (b.life <= 0) b.dead = true;
+    if (b.life <= 0) { b.dead = true; if (b.blast) explode(b.x, b.y, b.blast, b.dmg); }
   }
   G.bullets = G.bullets.filter(b => !b.dead);
   const p = G.p;
@@ -369,6 +441,15 @@ function updateShots(dt) {
   for (const d of G.decals) d.t -= dt; G.decals = G.decals.filter(d => d.t > 0); if (G.decals.length > 200) G.decals.splice(0, G.decals.length - 200);
   for (const n of G.nums) { n.t -= dt; n.y -= 22 * dt; } G.nums = G.nums.filter(n => n.t > 0);
   for (const f of G.flashes) f.t -= dt; G.flashes = G.flashes.filter(f => f.t > 0);
+}
+function chain(from, dmg, n, hit) {
+  let cur = from;
+  for (let k = 0; k < n; k++) {
+    let best = null, bd = 64; for (const z of G.zs) { if (z.dead || z === cur || hit.has(z)) continue; const d = dist(z.x, z.y, cur.x, cur.y); if (d < bd) { bd = d; best = z; } }
+    if (!best) return;
+    hit.add(best); G.parts.push({ bolt: true, x: cur.x, y: cur.y - 4, x2: best.x, y2: best.y - 4, t: 0.12 });
+    hurtZ(best, dmg, 0, 0, { quiet: true }); best.stun = Math.max(best.stun || 0, 0.15); cur = best;
+  }
 }
 export function num(x, y, text, col, big) { G.nums.push({ x, y, text, col, t: 0.9, big }); }
 
@@ -425,7 +506,7 @@ function dawn() {
   const run = G.run, survived = run.night;
   G.warned = false; G.endT = 0;
   run.night++;
-  G.dawnInfo = { night: survived, kills: G.nightKills, coins: G.nightCoins, gen: Math.round(G.genHp / stat().genMax * 100) };
+  G.dawnInfo = { night: survived, kills: G.nightKills, mats: G.nightMats, gen: Math.round(G.genHp / stat().genMax * 100) };
   const m = loadMeta(); m.best = Math.max(m.best || 0, survived);
   if (survived >= TOTAL_NIGHTS && !run.endless) { m.cleared = true; saveMeta(m); G.mode = 'ending'; clearRun(); return; }
   saveMeta(m);
@@ -439,20 +520,14 @@ export function continueEndless() { G.run.endless = true; G.dayStart = snap(G.ru
 export function retry() {
   const mode = G.diff.death;
   if (mode === 'day') G.run = snap(G.dayStart);
-  else { G.run = snap(G.cp); if (mode === 'cp-loss') G.run.coins = Math.floor(G.run.coins / 2); }
+  else { G.run = snap(G.cp); if (mode === 'cp-loss') for (const k in G.run.mats) G.run.mats[k] = Math.floor(G.run.mats[k] / 2); }
   G.dayStart = snap(G.run); persist(); startNight();
-}
-export function buyWeapon(id) {
-  const run = G.run, w = WEAPONS[id];
-  if (run.weapons.includes(id)) { run.wpn = id; return null; }
-  if (run.coins < w.price) return '돈이 부족해요';
-  run.coins -= w.price; run.weapons.push(id); run.wpn = id; sfx.pickup(); persistShop(); return null;
 }
 export function buyUpgrade(id) {
   const run = G.run, u = UPGRADES[id], lv = U(id);
   if (lv >= u.max) return '최대예요';
-  const c = upCost(id); if (run.coins < c) return '돈이 부족해요';
-  run.coins -= c; run.up[id] = lv + 1; sfx.level(); persistShop(); return null;
+  const c = upCost(id); if (run.mats.scrap < c) return '고철이 부족해요';
+  run.mats.scrap -= c; run.up[id] = lv + 1; sfx.level(); persistShop(); return null;
 }
 function persistShop() { G.dayStart = snap(G.run); persist(); }
 

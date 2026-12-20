@@ -1,6 +1,5 @@
 // OUTLIVE 100 — 시작점과 게임 루프
-import { G, update, switchWeapon } from './game.js';
-import { WEAPON_ORDER } from './data.js';
+import { G, update, switchWeapon, selectSlot } from './game.js';
 import { render, resize, view } from './render.js';
 import { initInput, readInput } from './input.js';
 import { showTitle, showPause, showPerk, showDawn, showDead, showEnding, uiOpen, hide } from './ui.js';
@@ -20,7 +19,7 @@ function loop(now) {
     if (inp.pause) showPause();
     else {
       if (inp.swap) switchWeapon(inp.swap);
-      if (inp.wsel) switchWeapon(WEAPON_ORDER[inp.wsel - 1]);
+      if (inp.wsel) selectSlot(inp.wsel);
       update(dt, inp);
       if (G.mode === 'play' && G.levelUps > 0 && G.p && !G.p.dead) { G.levelUps--; showPerk(); }
     }

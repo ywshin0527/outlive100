@@ -1,7 +1,7 @@
 // OUTLIVE 100 — 화면 그리기 (위에서 보기 + 빛과 어둠)
-import { VW, VH, TILE, MAP, WEAPONS, WEAPON_ORDER, TOTAL_NIGHTS } from './data.js';
+import { VW, VH, TILE, MAP, MATS, TOTAL_NIGHTS } from './data.js';
 import { CHARS, topView, shade } from './art.js';
-import { G, GEN, stat, genLightR, inLight, magSize, xpNeed } from './game.js';
+import { G, GEN, stat, genLightR, inLight, magSize, xpNeed, curW, slotList } from './game.js';
 import { touchLayout, isTouch, IN } from './input.js';
 
 const canvas = document.getElementById('game');
@@ -51,8 +51,11 @@ function drawChar(id, o, sc = 1, white = false, alpha = 1) {
 function px(x, y, col, w = 1, h = 1) { b.fillStyle = col; b.fillRect(Math.round(x), Math.round(y), w, h); }
 function drawItem(it) {
   const bob = Math.sin(it.t * 4) * 1, x = Math.round(it.x), y = Math.round(it.y + bob);
-  if (it.res !== 'coin') { b.fillStyle = 'rgba(255,240,160,0.18)'; b.beginPath(); b.arc(x, y, 7, 0, 7); b.fill(); }
-  if (it.res === 'coin') { b.globalAlpha = 1; px(x - 2, y - 2, '#8a6a1a', 4, 4); px(x - 1, y - 2, (it.t * 8 | 0) % 4 === 0 ? '#fff6c0' : '#ffd84a', 2, 4); return; }
+  if (it.res === 'scrap') { px(x - 2, y - 2, '#5a5a64', 4, 4); px(x - 2, y - 2, (it.t * 8 | 0) % 4 === 0 ? '#ffffff' : '#c8c8d0', 3, 2); return; }
+  if (it.res === 'powder') { px(x - 2, y - 3, '#6a4a20', 5, 5); px(x - 1, y - 3, '#e8a040', 3, 3); return; }
+  if (it.res === 'wire') { px(x - 3, y - 1, '#2a6a90', 6, 2); px(x - 2, y - 2, '#4ab8f0', 2, 1); px(x + 1, y, '#4ab8f0', 2, 1); return; }
+  if (it.res === 'crystal') { b.fillStyle = 'rgba(200,120,255,0.35)'; b.beginPath(); b.arc(x, y - 1, 8, 0, 7); b.fill(); px(x - 1, y - 5, '#e0b0ff', 3, 8); px(x - 2, y - 3, '#a050e0', 5, 4); return; }
+  b.fillStyle = 'rgba(255,240,160,0.18)'; b.beginPath(); b.arc(x, y, 7, 0, 7); b.fill();
   if (it.res === 'med') { px(x - 4, y - 4, '#f2efe6', 8, 7); px(x - 1, y - 3, '#d0343a', 2, 5); px(x - 3, y - 1, '#d0343a', 6, 2); return; }
   if (it.res === 'nade') { px(x - 3, y - 3, '#4a5a3a', 6, 6); px(x - 1, y - 5, '#8a8a8a', 3, 2); return; }
   if (it.res === 'fuel') { px(x - 4, y - 6, '#8a2a20', 8, 10); px(x - 3, y - 6, '#d84a3a', 6, 9); px(x - 3, y - 4, '#f0d060', 6, 2); px(x + 1, y - 8, '#4a4a50', 2, 2); }
@@ -114,19 +117,20 @@ function drawWorld() {
   if (!G.p.dead || G.deadT > 0) list.push([G.p.y, drawPlayer]);
   list.sort((a, c) => a[0] - c[0]); for (const [, fn] of list) fn();
   // 총알·효과
-  for (const bl of G.bullets) { b.strokeStyle = bl.crit ? '#ffd84a' : '#fff3c0'; b.lineWidth = 1.3; b.beginPath(); b.moveTo(bl.x, bl.y); b.lineTo(bl.x - bl.vx * 0.02, bl.y - bl.vy * 0.02); b.stroke(); }
+  for (const bl of G.bullets) { if (bl.blast) { px(bl.x - 2, bl.y - 2, '#3a4a2a', 4, 4); px(bl.x - 1, bl.y - 1, '#ffd84a', 2, 2); continue; } b.strokeStyle = bl.crit ? '#ffd84a' : bl.col || '#fff3c0'; b.lineWidth = 1.3; b.beginPath(); b.moveTo(bl.x, bl.y); b.lineTo(bl.x - bl.vx * 0.02, bl.y - bl.vy * 0.02); b.stroke(); }
   for (const n of G.nadesL) { px(n.x - 2, n.y - 2, '#4a5a3a', 4, 4); if ((n.t * 10 | 0) % 2) px(n.x, n.y - 3, '#ff4a3a', 1, 1); }
   for (const e of G.eshots) { px(e.x - 2, e.y - 2, '#5ad0c0', 4, 4); px(e.x - 1, e.y - 1, '#2a8a8a', 2, 2); }
   for (const f of G.flashes) { b.fillStyle = '#fff3a0'; b.beginPath(); b.arc(f.x, f.y, 4, 0, 7); b.fill(); }
   for (const q of G.parts) {
     if (q.corpse) continue;
     if (q.boom) { const k = 1 - q.t / 0.35; b.globalAlpha = 1 - k; b.fillStyle = k < 0.3 ? '#fff6c0' : '#ff9a3a'; b.beginPath(); b.arc(q.x, q.y, q.r * (0.4 + k * 0.7), 0, 7); b.fill(); b.globalAlpha = 1; continue; }
+    if (q.bolt) { b.strokeStyle = '#bfe8ff'; b.lineWidth = 1.5; b.beginPath(); b.moveTo(q.x, q.y); const mx = (q.x + q.x2) / 2 + (Math.random() - 0.5) * 8, my = (q.y + q.y2) / 2 + (Math.random() - 0.5) * 8; b.lineTo(mx, my); b.lineTo(q.x2, q.y2); b.stroke(); continue; }
     if (q.ring) { const k = 1 - q.t / 0.7; b.strokeStyle = `rgba(220,180,255,${1 - k})`; b.lineWidth = 2; b.beginPath(); b.arc(q.x, q.y, q.r + k * 80, 0, 7); b.stroke(); continue; }
     b.globalAlpha = Math.min(1, q.t * 4); px(q.x, q.y, q.col, 2, q.shell ? 1 : 2); b.globalAlpha = 1;
   }
   // 근접 공격 궤적
   const p = G.p;
-  if (p.swing > 0) { b.strokeStyle = `rgba(255,255,255,${p.swing / 0.16})`; b.lineWidth = 2; b.beginPath(); b.arc(p.x, p.y - 2, WEAPONS[G.run.wpn].range || 22, p.swingA - 0.8, p.swingA + 0.8); b.stroke(); }
+  if (p.swing > 0) { b.strokeStyle = `rgba(255,255,255,${p.swing / 0.16})`; b.lineWidth = 2; b.beginPath(); b.arc(p.x, p.y - 2, curW().range || 22, p.swingA - 0.8, p.swingA + 0.8); b.stroke(); }
   // 그림자 (어둠 위에도 눈만 보이게 따로)
   b.restore();
   return [cx, cy];
@@ -139,14 +143,14 @@ function drawZombie(z) {
   if (z.burn > 0) px(z.x + (Math.random() - 0.5) * 8, z.y - Math.random() * 10, '#ff9a3a', 2, 2);
 }
 function drawPlayer() {
-  const p = G.p, w = WEAPONS[G.run.wpn];
+  const p = G.p, w = curW();
   if (p.inv > 0 && p.hurtT < 0 && p.roll <= 0 && (G.t * 20 | 0) % 2) b.globalAlpha = 0.5;
   const behind = Math.sin(p.aim) < -0.2;
   const gun = () => {
     b.save(); b.translate(Math.round(p.x), Math.round(p.y - 3)); b.rotate(p.swing > 0 ? p.swingA + (0.16 - p.swing) * 10 - 0.8 : p.aim);
     const rk = -p.recoil;
-    if (w.melee) { px(3, -1, '#5a3a24', 12, 2); px(12, -2, G.run.wpn === 'axe' ? '#c8303a' : '#8a5a34', 5, 4); if (G.run.wpn === 'axe') px(13, -3, '#c0c6d0', 3, 6); }
-    else { const len = { pistol: 7, smg: 9, shotgun: 11, rifle: 12 }[G.run.wpn] || 8; px(3 + rk, -1, '#2a2a30', len, 3); px(3 + rk, -1, '#5a5a64', len, 1); if (G.run.wpn === 'shotgun' || G.run.wpn === 'rifle') px(1 + rk, 0, '#8a5a30', 3, 2); }
+    if (w.melee) { px(3, -1, '#5a3a24', 12, 2); if (w.id === 'chainsaw') { px(9, -3, '#e0a020', 6, 5); px(14, -2, '#c0c6d0', 8, 3); } else { px(12, -2, w.id === 'axe' ? '#c8303a' : '#8a5a34', 5, 4); if (w.id === 'axe') px(13, -3, '#c0c6d0', 3, 6); } }
+    else { const len = w.len || 8, col = w.legend ? '#8a6a1a' : '#2a2a30'; px(3 + rk, -1, col, len, 3); px(3 + rk, -1, w.legend ? '#ffd84a' : '#5a5a64', len, 1); if (w.extra) px(3 + rk, 1, col, len, 1); if (w.body === 'shotgun' || w.body === 'rifle') px(1 + rk, 0, '#8a5a30', 3, 2); if (w.body === 'launcher') px(3 + rk + len - 3, -2, '#3a4a2a', 4, 5); }
     b.restore();
   };
   if (behind) gun();
@@ -221,8 +225,8 @@ function drawHUD() {
   bar(L + pad, T + pad + 24 * u, 180 * u, 12 * u, p.hp / st.hpMax, p.hp / st.hpMax < 0.3 ? '#ff5a4a' : '#e0503f', `체력 ${Math.ceil(p.hp)} / ${st.hpMax}`);
   bar(L + pad, T + pad + 42 * u, 180 * u, 7 * u, run.xp / xpNeed(), '#6ac0ff', '');
   txt(`Lv ${run.lvl}`, L + pad + 188 * u, T + pad + 45 * u, 12 * u, '#9fd8ff');
-  txt(`● ${run.coins}`, L + pad, T + pad + 64 * u, 15 * u, '#ffd84a');
-  txt(`💣 ${G.nades}`, L + pad + 84 * u, T + pad + 64 * u, 14 * u, '#d8e0c0');
+  Object.entries(MATS).forEach(([k, m], i) => txt(`■${run.mats[k]}`, L + pad + i * 52 * u, T + pad + 64 * u, 13 * u, m.col));
+  txt(`💣 ${G.nades}`, L + pad + 210 * u, T + pad + 64 * u, 14 * u, '#d8e0c0');
   // 가운데 위: 밤 진행 막대 + 발전기 체력
   const fw = Math.min(260 * u, VW * s * 0.34), fx = (L + R) / 2 - fw / 2;
   bar(fx, T + pad + 2 * u, fw, 10 * u, Math.min(1, G.phaseT / G.len), '#9fb7ff', '');
@@ -232,12 +236,12 @@ function drawHUD() {
   const mm = Math.round(104 * u), mx = R - pad - mm - (touch ? 56 * u : 0), my = T + pad;
   drawMinimap(mx, my, mm);
   // 오른쪽 아래: 무기
-  const w = WEAPONS[run.wpn], wy = B - pad - (touch ? 180 * u : 8 * u), mag = G.mag[run.wpn] ?? magSize(run.wpn);
+  const w = curW(), wy = B - pad - (touch ? 180 * u : 8 * u), mag = G.mag[run.wpn] ?? magSize(run.wpn);
   if (!touch) {
-    txt(w.ko, R - pad, wy - 34 * u, 15 * u, '#f2efe6', 'right');
+    txt(w.ko, R - pad, wy - 34 * u, 15 * u, w.legend ? '#ffd84a' : '#f2efe6', 'right');
     txt(w.melee ? '근접 무기' : (p.reload > 0 ? '재장전…' : `${mag} / ${magSize(run.wpn)}`), R - pad, wy - 12 * u, (w.melee ? 14 : 22) * u, p.reload > 0 ? '#ffd84a' : !w.melee && mag / magSize(run.wpn) < 0.25 ? '#ff7a6a' : '#fff', 'right');
-    const own = WEAPON_ORDER.filter(id => run.weapons.includes(id));
-    own.forEach((id, i) => txt(`${WEAPON_ORDER.indexOf(id) + 1}`, R - pad - (own.length - 1 - i) * 16 * u, wy - 54 * u, 12 * u, id === run.wpn ? '#ffd84a' : '#667', 'right'));
+    const own = slotList();
+    own.forEach((id, i) => txt(`${id === 'm' ? 4 : id + 1}`, R - pad - (own.length - 1 - i) * 16 * u, wy - 54 * u, 12 * u, id === run.wpn ? '#ffd84a' : '#667', 'right'));
   } else txt(`${w.ko} ${w.melee ? '' : (p.reload > 0 ? '재장전…' : mag + '/' + magSize(run.wpn))}`, (L + R) / 2, B - 14 * u, 14 * u, '#fff', 'center');
   // 탐조등 방향 화살표
   const dg = Math.hypot(GEN.x - p.x, GEN.y - p.y);
